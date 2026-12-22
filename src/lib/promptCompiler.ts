@@ -1,0 +1,1547 @@
+import type {
+  AdvancedStyleConfig,
+  BackgroundExtras,
+  ChapterEntry,
+  ChapterStandardSize,
+  CharacterEntry,
+  ContinuityIssue,
+  EnvironmentEntry,
+  OutfitVersion,
+  OutfitWearCondition,
+  StoryboardPanel,
+  StudioProject,
+  StyleProfile,
+  WorldFact,
+} from "../types/studio";
+import { retrieveApprovedContext, retrieveApprovedVisualContext } from "./knowledgeRag";
+import {
+  buildImageNegativeGuardrail,
+  buildImagePositiveGuardrail,
+  resolveGuardrails,
+  scanTextForGuardrailViolations,
+} from "./contentGuardrails";
+import { inferEntityType } from "./bibleExtractor";
+import {
+  buildPanelInterlockContext,
+  buildRichEnvironmentVisualCue,
+  matchMotionRuleForPanel,
+  resolveTurnaroundAngleLabel,
+} from "./motionLibrary";
+
+export interface ManhwaStylePreset extends StyleProfile {
+  categoryAr: string;
+  descriptionAr: string;
+  swatches: [string, string, string, string];
+  sampleMoodAr: string;
+}
+
+export const MANHWA_STYLE_PRESETS: ManhwaStylePreset[] = [
+  {
+    id: "style-korean-anime-manhwa-v7",
+    name: "أسلوب أنمي ومانهوا كورية حديث (تظليل سيل حاد + إضاءة درامية)",
+    categoryAr: "أنمي مانهوا حديث · Solo Leveling / ORV",
+    descriptionAr: "خطوط فحمية فائقة الدقة، عيون متوهجة، فك حاد، وتظليل سيل ثنائي مع توهج درامي — مناسب للأكشن والفانتازيا الداكنة.",
+    swatches: ["#0f172a", "#1e3a8a", "#f59e0b", "#cbd5e1"],
+    sampleMoodAr: "أنمي حاد ومضيء",
+    version: "v7.0",
+    locked: true,
+    lineworkAndTone:
+      "High-budget Korean dark-fantasy anime webtoon studio art (Solo Leveling / ORV aesthetic), sharp angular anime jawline, luminous glowing eyes, razor-thin clean black ink linework, vibrant two-tone cel shading with dramatic rim light bloom",
+    colorPaletteDesc:
+      "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
+    negativeGlobal:
+      "thick bearded western face, rustic steampunk goggles, rough crosshatching, western comic style, blurry painterly smudges, baked text, speech bubbles, white panel borders, hangul watermark",
+  },
+  {
+    id: "style-naver-webtoon-v4",
+    name: "ويب تون كوري رقمي نظيف (خط رفيع + تظليل حاد)",
+    categoryAr: "كلاسيكي حديث · Naver / Kakao",
+    descriptionAr: "تناسبات شبه واقعية رشيقة، خطوط فحمية رفيعة جدًا، وتظليل ثنائي مطفأ نظيف — مناسب للغموض والمغامرة والدراما.",
+    swatches: ["#1e293b", "#475569", "#cbd5e1", "#d9a043"],
+    sampleMoodAr: "متوازن ونظيف",
+    version: "v4.0",
+    lineworkAndTone:
+      "Authentic Korean Naver Webtoon and KakaoPage digital production art with ultra-thin clean charcoal vector lineart, tall slender semi-realistic proportions, crisp flat-base colors, and hard-edge 2-tone cel-shading",
+    colorPaletteDesc:
+      "Calm deep slate-indigo twilight, matte dark basalt, soft pale gray mist, brushed antique brass and subtle warm candle amber",
+    negativeGlobal:
+      "thick western comic ink outlines, sketchy crosshatching, soft airbrush gradients, glossy plastic skin, shiny nose dot, 3d render sheen, excessive neon bloom, hangul, baked text, speech bubbles, white borders, panel frames",
+  },
+  {
+    id: "style-dark-action-fantasy",
+    name: "أكشن فانتازيا داكن عالي التباين",
+    categoryAr: "أكشن وحركة · Hunter / System",
+    descriptionAr: "ملامح حادة وزوايا كاميرا درامية مع إضاءة حافة قوية وتدرجات ظلال عميقة ومؤثرات طاقة حادة للقتال والذروة.",
+    swatches: ["#090d16", "#1e3a8a", "#38bdf8", "#f59e0b"],
+    sampleMoodAr: "حاد وسينمائي",
+    version: "v1.0",
+    lineworkAndTone:
+      "High-contrast modern Korean dark action fantasy manhwa art style, razor-sharp angular linework, dynamic speed lines, dramatic rim lighting, stark ink-black shadow blocks, crisp energy arcs, sharp intense eyes",
+    colorPaletteDesc:
+      "Obsidian shadows, deep cobalt night, icy cyan or molten amber rim highlights, high-contrast metallic sheen on weapons and armor",
+    negativeGlobal:
+      "cute chibi style, pastel flat lighting, blurry painterly brush, soft airbrush plastic face, thick western superhero crosshatching, hangul, baked text, speech bubbles, white borders",
+  },
+  {
+    id: "style-historical-painterly",
+    name: "دراما تاريخية وغموض (تظليل ناعم سينمائي)",
+    categoryAr: "تاريخي / أسطوري",
+    descriptionAr: "تفاصيل أقمشة ومعمار دقيقة مع إضاءة دافئة طبيعية وتلوين رقمي سينمائي هادئ يبرز الجو الشعري والتاريخي.",
+    swatches: ["#27221d", "#5c4d3c", "#b59a6e", "#efe6d5"],
+    sampleMoodAr: "دافئ ومعماري",
+    version: "v1.0",
+    lineworkAndTone:
+      "Refined Korean historical drama manhwa illustration, delicate fine sepia-charcoal lineart, intricate drapery and architectural detail, soft layered directional lighting with crisp facial planes",
+    colorPaletteDesc:
+      "Muted stone slate, antique ochre gold, aged linen parchment, deep umber shadows, natural candle and dusk glow",
+    negativeGlobal:
+      "neon cyberpunk colors, glossy 3d cgi skin, crude thick cartoon outlines, western comic halftone dots, hangul, baked text, speech bubbles, white borders",
+  },
+  {
+    id: "style-rofan-luminous",
+    name: "رومانسي / فانتازيا بلاطية (إضاءة شفافة)",
+    categoryAr: "RoFan / دراما عاطفية",
+    descriptionAr: "خطوط دقيقة جدًا مع خصلات شعر متدرجة وعيون لامعة غنية وتأثيرات ضوء ناعمة للمشاهد العاطفية والقصور.",
+    swatches: ["#2e1c3b", "#7c3f6e", "#e8b4c8", "#f7e7b4"],
+    sampleMoodAr: "رقيق ومضيء",
+    version: "v1.0",
+    lineworkAndTone:
+      "Korean romance fantasy (RoFan) webtoon art style, ultra-delicate colored lineart, detailed expressive jewel-like eyes, silky flowing hair strands, soft translucent watercolor-digital shading, subtle floating bokeh motes",
+    colorPaletteDesc:
+      "Soft twilight violet, dusty rose, champagne gold, ivory silk, gentle warm sunlit highlights",
+    negativeGlobal:
+      "gritty horror gore, heavy black comic ink blocks, stiff plastic 3d render, ugly distorted hands, hangul, baked text, speech bubbles, white borders",
+  },
+  {
+    id: "style-thriller-gritty",
+    name: "إثارة وتشويق نفسي (ظلال قاسية وواقعية)",
+    categoryAr: "إثارة / رعب نفسي",
+    descriptionAr: "ألوان باهتة متوترة مع ظلال سوداء ثقيلة، تعبيرات وجه واقعية دقيقة، وتأطير ضيّق يزيد من التوتر النفسي.",
+    swatches: ["#0d0f12", "#2f353b", "#7c858e", "#991b1b"],
+    sampleMoodAr: "قاتم ومتوتر",
+    version: "v1.0",
+    lineworkAndTone:
+      "Korean psychological thriller webtoon style, realistic raw slightly textured charcoal lineart, stark claustrophobic shadows, muted desaturated palette with sharp single-color accent tension, unsettling micro-expressions",
+    colorPaletteDesc:
+      "Desaturated concrete gray, deep damp charcoal, sickly cold teal ambient light, sparse dried-crimson accents",
+    negativeGlobal:
+      "bright cheerful pastel colors, anime sparkle effects, glossy airbrushed skin, cute rounded proportions, hangul, baked text, speech bubbles, white borders",
+  },
+  {
+    id: "style-slice-modern",
+    name: "معاصر يومي / مدرسي (ألوان صافية مشرقة)",
+    categoryAr: "عصري / حياة يومية",
+    descriptionAr: "أسلوب نقي ومريح للعين بخطوط نظيفة متساوية وألوان نهارية صافية وملابس عصرية واقعية.",
+    swatches: ["#1e293b", "#3b82f6", "#e0f2fe", "#fde68a"],
+    sampleMoodAr: "صافٍ ومعاصر",
+    version: "v1.0",
+    lineworkAndTone:
+      "Clean modern Korean slice-of-life webtoon style, crisp even digital lineart, natural stylish contemporary fashion, clear daylight cel-shading, expressive relatable acting and clean minimalist backgrounds",
+    colorPaletteDesc:
+      "Crisp sky blue, warm daylight cream, muted denim slate, soft coral and gentle pastel highlights",
+    negativeGlobal:
+      "dark muddy shadows, heavy fantasy armor, thick western ink hatching, glossy plastic 3d render, hangul, baked text, speech bubbles, white borders",
+  },
+  {
+    id: "style-manga-bw-screentone",
+    name: "مانغا/مانهوا أحادية اللون (حبر ياباني + Screentone)",
+    categoryAr: "مانغا أبيض وأسود · G-Pen & Halftone",
+    descriptionAr: "خطوط حبر G-Pen حادة بأبيض وأسود نقي مع نقاط تظليل شبكية (Screentone) وخطوط سرعة عالية التباين.",
+    swatches: ["#09090b", "#3f3f46", "#a1a1aa", "#fafafa"],
+    sampleMoodAr: "حبر وتون كلاسيكي",
+    version: "v1.0",
+    lineworkAndTone:
+      "Crisp black and white Japanese manga and monochrome manhwa G-pen ink linework, pure monochrome screentone halftone shading, stark high-contrast shadow fills, expressive speed lines",
+    colorPaletteDesc:
+      "Pure ink black (#09090b), paper white (#fafafa), crisp greyscale screentone halftone gradients (zero color)",
+    negativeGlobal:
+      "full color, pastel gradient, soft airbrush painting, 3d cgi render, blurry sepia tint, hangul, baked text, speech bubbles, white borders",
+  },
+];
+
+export const CHAPTER_SIZE_PRESETS: Record<
+  ChapterStandardSize,
+  {
+    label: string;
+    width: number;
+    height: number;
+    aspectCss: string;
+    aspectClass: string;
+    panelFormat: NonNullable<StoryboardPanel["panelFormat"]>;
+    openaiSize: string;
+  }
+> = {
+  "webtoon-long-800x1600": {
+    label: "شريط مانهوا طويل (800×1600 · 1:2)",
+    width: 800,
+    height: 1600,
+    aspectCss: "1 / 2",
+    aspectClass: "aspect-[1/2]",
+    panelFormat: "tall",
+    openaiSize: "1024x1536",
+  },
+  "webtoon-tall-800x1920": {
+    label: "شريط مانهوا ممتد جدًا (800×1920 · 5:12)",
+    width: 800,
+    height: 1920,
+    aspectCss: "5 / 12",
+    aspectClass: "aspect-[5/12]",
+    panelFormat: "splash",
+    openaiSize: "1024x1536",
+  },
+  "vertical-1080x1920": {
+    label: "مانهوا عمودي HD (1080×1920 · 9:16)",
+    width: 1080,
+    height: 1920,
+    aspectCss: "9 / 16",
+    aspectClass: "aspect-[9/16]",
+    panelFormat: "vertical",
+    openaiSize: "1024x1536",
+  },
+  "webtoon-800x1280": {
+    label: "شريحة ويب تون مقطّعة (800×1280 · 5:8)",
+    width: 800,
+    height: 1280,
+    aspectCss: "5 / 8",
+    aspectClass: "aspect-[5/8]",
+    panelFormat: "vertical",
+    openaiSize: "1024x1536",
+  },
+  "webtoon-800x1422": {
+    label: "شريط طويل خفيف (800×1422 · 9:16)",
+    width: 800,
+    height: 1422,
+    aspectCss: "9 / 16",
+    aspectClass: "aspect-[9/16]",
+    panelFormat: "vertical",
+    openaiSize: "1024x1536",
+  },
+  "manga-1200x1600": {
+    label: "صفحة مانهوا/مانغا (1200×1600 · 3:4)",
+    width: 1200,
+    height: 1600,
+    aspectCss: "3 / 4",
+    aspectClass: "aspect-[3/4]",
+    panelFormat: "portrait",
+    openaiSize: "1024x1536",
+  },
+  "square-1080x1080": {
+    label: "مربع درامي (1080×1080 · 1:1)",
+    width: 1080,
+    height: 1080,
+    aspectCss: "1 / 1",
+    aspectClass: "aspect-square",
+    panelFormat: "square",
+    openaiSize: "1024x1024",
+  },
+};
+
+export function resolveChapterSize(standardSize?: ChapterStandardSize) {
+  return (
+    CHAPTER_SIZE_PRESETS[standardSize || "webtoon-long-800x1600"] ||
+    CHAPTER_SIZE_PRESETS["webtoon-long-800x1600"]
+  );
+}
+
+export interface CompiledPromptBundle {
+  structuredText: string;
+  compactImagePrompt: string;
+  negativePrompt: string;
+  comfyWorkflowJson: string;
+  openaiPayloadJson: string;
+}
+
+function stripNonVisualTriggers(raw: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/\b(?:no|zero|without)\s+(?:any\s+)?(?:text|speech\s+bubbles?|dialogue\s*(?:boxes?|overlays?|bubbles?)?|captions?|letters?|watermarks?|signatures?|panel\s+(?:borders?|frames?)|white\s+borders?|hangul|arabic|english|korean|chinese|japanese)\b/gi, "")
+    .replace(/\b(?:hangul|chinese|cjk|arabic)\b/gi, "")
+    .replace(/\b(?:speech\s*bubbles?|dialogue\s*(?:boxes?|overlays?|bubbles?)|lettering|captions?|watermarks?|panel\s+(?:borders?|frames?))\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/([,.])\s*[,.]+/g, "$1")
+    .trim();
+}
+
+function formatCameraFramingDirective(
+  shotType: string,
+  cameraAngle: string,
+  blockingAxis: string,
+): string {
+  const raw = `${shotType} ${cameraAngle} ${blockingAxis}`.toLowerCase();
+  let shotDesc = "DYNAMIC MEDIUM action framing from waist or knees up";
+  if (/extreme[-_\s]?close|ecu|قريبة جد/.test(raw)) {
+    shotDesc = "EXTREME CLOSE-UP macro framing tightly focused on eyes, facial emotion, or gripping hand";
+  } else if (/medium[-_\s]?close|mcu|متوسطة قريبة/.test(raw)) {
+    shotDesc = "MEDIUM CLOSE-UP chest-up framing highlighting intense facial acting";
+  } else if (/close[-_\s]?up|\bcu\b|قريبة/.test(raw)) {
+    shotDesc = "CLOSE-UP head-and-shoulders framing capturing sharp emotion and eye contact";
+  } else if (/over[-_\s]?(?:the[-_\s]?)?shoulder|ots|فوق الكتف/.test(raw)) {
+    shotDesc = "OVER-THE-SHOULDER depth framing looking past a foreground shoulder toward the subject";
+  } else if (/extreme[-_\s]?wide|ews|واسعة جد|تأسيسية/.test(raw)) {
+    shotDesc = "EXTREME WIDE epic establishing framing showcasing vast architecture and scale";
+  } else if (/wide|\bws\b|واسعة|كاملة/.test(raw)) {
+    shotDesc = "WIDE dynamic cinematic framing capturing full bodies and spatial tension";
+  }
+
+  const angles: string[] = [];
+  if (/dutch|tilt|tilted|مائل/.test(raw)) angles.push("tilted Dutch-angle horizon");
+  if (/low[-_\s]?angle|منخفض/.test(raw)) angles.push("dramatic LOW-ANGLE camera looking upward with foreshortened perspective");
+  else if (/high[-_\s]?angle|علوية|top[-_\s]?down|bird/.test(raw)) angles.push("steep HIGH-ANGLE camera looking downward");
+  if (/side|profile|جانب|بروفايل/.test(raw)) angles.push("crisp SIDE PROFILE view");
+  else if (/back|behind|rear|خلف|ظهر/.test(raw)) angles.push("seen FROM BEHIND moving into depth");
+  else if (/3\/4|3-4|three[-_\s]?quarter|ثلاثة أرباع/.test(raw)) angles.push("dynamic three-quarter angle");
+
+  return angles.length > 0 ? `${shotDesc}, ${angles.join(", ")}` : shotDesc;
+}
+
+function summarizeOutfitAscii(frontDesc: string, label: string): string {
+  const cleaned = stripNonVisualTriggers(frontDesc);
+  if (/[a-zA-Z]{4,}/.test(cleaned)) {
+    return cleaned.slice(0, 125).trim();
+  }
+  return stripNonVisualTriggers(label).slice(0, 80) || "signature dark-fantasy layered attire";
+}
+
+export function prioritizePanelCharacters(
+  project: StudioProject,
+  panel: StoryboardPanel,
+  maxChars = 3,
+): CharacterEntry[] {
+  const bound = panel.characterIds
+    .map((id) => project.characters.find((c) => c.id === id))
+    .filter((c): c is CharacterEntry => Boolean(c));
+  if (bound.length <= 1) return bound;
+
+  const shotText = `${panel.shotType} ${panel.cameraAngle}`.toLowerCase();
+  const isTightShot = /extreme[-_\s]?close|ecu|close[-_\s]?up|\bcu\b|قريبة/.test(shotText);
+  const limit = Math.min(maxChars, isTightShot ? 2 : maxChars);
+
+  const actionAndEng = `${panel.action || ""} ${panel.englishVisualPrompt || ""}`.toLowerCase();
+  const bubblesText = (panel.bubbles || [])
+    .map((b) => `${b.speaker} ${b.text}`)
+    .join(" ")
+    .toLowerCase();
+
+  const scored = bound.map((c, idx) => {
+    const tokens = [
+      c.canonicalName,
+      ...(c.aliases || []),
+      c.canonicalName.split(/\s+/)[0] || "",
+    ]
+      .map((t) => t.trim().toLowerCase())
+      .filter((t) => t.length >= 2);
+    let score = 0;
+    if (tokens.some((t) => actionAndEng.includes(t))) score += 10;
+    if (tokens.some((t) => bubblesText.includes(t))) score += 6;
+    if (c.portraitUrl) score += 2;
+    return { c, score, idx };
+  });
+
+  scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+  return scored.slice(0, limit).map((s) => s.c);
+}
+
+export function resolvePanelBackgroundExtras(
+  panel: StoryboardPanel,
+  env?: EnvironmentEntry,
+): BackgroundExtras {
+  return panel.backgroundExtras ?? env?.defaultExtras ?? "none";
+}
+
+export function buildBackgroundExtrasDirectives(extras?: BackgroundExtras): {
+  directive: string;
+  compactCue: string;
+  negative: string[];
+} {
+  switch (extras) {
+    case "silhouetted-pedestrians":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (SILHOUETTED PASSERSBY): Distant anonymous townspeople and pedestrians walking along street in background depth; silhouetted Korean manhwa style with simplified planar shading; strictly no facial focus or cloned features.",
+        compactCue: "Distant silhouetted pedestrians walking in background (no facial detail).",
+        negative: [
+          "cloned main character in background",
+          "duplicate hero faces on random pedestrians",
+          "main character costume copied onto background extras",
+          "uncanny crowd clones",
+        ],
+      };
+    case "busy-street-market":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (BUSY MARKET CROWD): Active bustling fantasy street market with distant stalls, passing citizens, merchants, and soft background street depth in layered atmospheric perspective; anonymous crowd figures.",
+        compactCue: "Bustling distant market crowd and vendors in deep background.",
+        negative: [
+          "cloned hero in background crowd",
+          "duplicate hero face on street merchants",
+          "clone army",
+        ],
+      };
+    case "patrolling-guards":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (PATROLLING GUARDS): Distant armored city guards on perimeter patrol with spears and visored helms, maintaining security cordon in background depth.",
+        compactCue: "Distant patrolling armored city guards on perimeter in background.",
+        negative: [
+          "cloned hero dressed as guard",
+          "duplicate hero face on city guards",
+        ],
+      };
+    case "tavern-guild-patrons":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (TAVERN / GUILD PATRONS): Background adventurers and patrons seated at dimly lit wooden tables in ambient shadow, conversing quietly in mid-to-deep blur.",
+        compactCue: "Background tavern/guild patrons seated at wooden tables in shadows.",
+        negative: [
+          "cloned hero at tavern tables",
+          "duplicate hero faces on guild members",
+        ],
+      };
+    case "scholars-alchemists":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (SCHOLARS & ALCHEMISTS): Anonymous scholarly assistants moving between distant alchemical apparatus, carrying scrolls, glassware, and brass instruments in background perspective.",
+        compactCue: "Anonymous scholar apprentices and alchemists working at distant laboratory benches.",
+        negative: [
+          "cloned hero face on laboratory assistants",
+          "duplicate protagonist face in lab background",
+        ],
+      };
+    case "distant-battle-troops":
+      return {
+        directive:
+          "BACKGROUND EXTRAS (DISTANT TROOPS): Distant battlefield formations, blurred soldiers clashing on horizon, battle banners through smoke and dust in deep perspective.",
+        compactCue: "Distant battle formations and silhouetted troops clashing on smoky horizon.",
+        negative: [
+          "cloned hero duplicated across entire army",
+          "identical clone soldiers",
+        ],
+      };
+    case "none":
+    default:
+      return {
+        directive:
+          "BACKGROUND EXTRAS: None. Strictly isolated scene; zero bystanders or background people.",
+        compactCue: "",
+        negative: [
+          "background people",
+          "pedestrians",
+          "bystanders",
+          "random crowd",
+          "passersby",
+        ],
+      };
+  }
+}
+
+export function buildOutfitWearDirective(wear?: OutfitWearCondition): string {
+  switch (wear) {
+    case "battle-damaged":
+      return "battle-damaged condition (scorched hem, frayed seams, slashed cloth, tactical battle scuffs)";
+    case "ash-stained":
+      return "ash-stained condition (soot-weathered cloth, fine charcoal dust in fabric folds, worn survival patina)";
+    case "stealth-hooded":
+      return "stealth hooded condition (dark cowl pulled low over brow, concealed fastenings, non-reflective weave)";
+    case "pristine":
+    default:
+      return "pristine condition (freshly tailored, immaculate clean fabric, crisp garment lines)";
+  }
+}
+
+export function buildAdvancedStyleDirectives(adv?: AdvancedStyleConfig): {
+  detailBlock: string[];
+  compactCue: string;
+  negative: string[];
+} {
+  if (!adv) {
+    return {
+      detailBlock: [],
+      compactCue: "",
+      negative: [
+        "ai slop, deformed hands, fused fingers, six fingers, plastic doll skin, waxy airbrushed face, generic stock anime, uncanny valley",
+      ],
+    };
+  }
+
+  const parts: string[] = [];
+  const compactParts: string[] = [];
+
+  if (adv.signatureInking === "heavy-brush-action") {
+    parts.push("Signature Inking: Dynamic heavy calligraphic brush inking with high-speed dry-brush accents and bold silhouette weight");
+    compactParts.push("heavy calligraphic brush inking");
+  } else if (adv.signatureInking === "delicate-fine-webtoon") {
+    parts.push("Signature Inking: Ultra-delicate 0.3mm hairline vector inking with soft colored outer contours and elegant draftsmanship");
+    compactParts.push("delicate hairline vector inking");
+  } else if (adv.signatureInking === "dark-noir-hatching") {
+    parts.push("Signature Inking: Stark gothic noir inking with dense atmospheric cross-hatching and deep ink pooling");
+    compactParts.push("dark gothic noir hatching");
+  } else {
+    parts.push("Signature Inking: Razor-sharp ultra-fine Korean manhwa pen linework with clean tapered ends");
+    compactParts.push("razor-sharp pen linework");
+  }
+
+  if (adv.celShadingDepth === "soft-painterly-gradient") {
+    parts.push("Cel Shading: Luminous painterly cel hybrid shading with smooth atmospheric ambient occlusion");
+    compactParts.push("painterly cel hybrid shading");
+  } else if (adv.celShadingDepth === "high-contrast-chiaroscuro") {
+    parts.push("Cel Shading: Dramatic high-contrast chiaroscuro shading with stark pitch-black shadow volumes");
+    compactParts.push("high-contrast chiaroscuro cel shading");
+  } else if (adv.celShadingDepth === "anime-clean-flat") {
+    parts.push("Cel Shading: Clean studio anime flat cel shading with pristine luminous edge bloom");
+    compactParts.push("clean flat anime cel shading");
+  } else {
+    parts.push("Cel Shading: Crisp 2-tone manhwa cel shading with hard shadow boundaries and clean highlight cutoffs");
+    compactParts.push("crisp 2-tone manhwa cel shading");
+  }
+
+  if (adv.lightingGrading === "neon-cyber-glow") {
+    parts.push("Lighting Grading: High-intensity bioluminescent energy glow with vibrant cyan/violet chromatic rim flare");
+    compactParts.push("neon energy glow");
+  } else if (adv.lightingGrading === "golden-hour-warm") {
+    parts.push("Lighting Grading: Radiant golden-hour directional sunlight with warm amber bounce and soft lens glow");
+    compactParts.push("golden-hour directional glow");
+  } else if (adv.lightingGrading === "ash-bleached-grim") {
+    parts.push("Lighting Grading: Desaturated ash-bleached overcast lighting with cold slate undertones");
+    compactParts.push("ash-bleached overcast lighting");
+  } else if (adv.lightingGrading === "dramatic-rim-lighting") {
+    parts.push("Lighting Grading: Intense high-voltage rim lighting sculpting silhouette edges against dark background");
+    compactParts.push("intense rim lighting");
+  } else {
+    parts.push("Lighting Grading: Volumetric cinematic lighting with dramatic atmospheric dust light shafts");
+    compactParts.push("volumetric cinematic lighting");
+  }
+
+  if (adv.architecturalFidelity === "futuristic-laboratory") {
+    parts.push("Architectural Fidelity: Complex alchemical or scientific apparatus, copper conduits, glass distillation vessels, and brass dials");
+    compactParts.push("scientific laboratory architecture");
+  } else if (adv.architecturalFidelity === "historical-oriental-citadel") {
+    parts.push("Architectural Fidelity: Authentic traditional fortress architecture with carved timber brackets, tiled eaves, and granite courtyards");
+    compactParts.push("traditional oriental citadel architecture");
+  } else if (adv.architecturalFidelity === "bustling-urban-streets") {
+    parts.push("Architectural Fidelity: Dense multi-layered manhwa streetscapes with cobblestones, timber shopfronts, and hanging lanterns");
+    compactParts.push("bustling urban manhwa streetscape");
+  } else {
+    parts.push("Architectural Fidelity: Elaborate gothic-fantasy manhwa architecture with stone arches, spires, and ornamental relief");
+    compactParts.push("gothic fantasy manhwa architecture");
+  }
+
+  if (adv.costumeAdherence === "weathered-fabric-texture") {
+    parts.push("Costume Fidelity: Tactile weathered fabric textures with realistic weave, leather grain, and metallic sheen");
+    compactParts.push("tactile weathered fabric textures");
+  } else if (adv.costumeAdherence === "ceremonial-layered-folds") {
+    parts.push("Costume Fidelity: Flowing ceremonial multi-layered robes with graceful aerodynamic cloth physics");
+    compactParts.push("ceremonial multi-layered robes");
+  } else if (adv.costumeAdherence === "tactical-combat-gear") {
+    parts.push("Costume Fidelity: Functional tactical harness, pouches, reinforced bracers, and articulated movement joints");
+    compactParts.push("functional tactical combat gear");
+  } else {
+    parts.push("Costume Fidelity: Strict pattern fidelity matching character reference sheets and authentic garment construction");
+    compactParts.push("strict character outfit fidelity");
+  }
+
+  const negative = adv.antiAiArtifactFilter !== false
+    ? [
+        "ai slop, deformed hands, fused fingers, six fingers, extra limbs, plastic doll skin, waxy face, generic airbrush anime, uncanny valley, mutated hands, duplicated pupils, messy floating hair clumps, generic stock face",
+      ]
+    : [];
+
+  return {
+    detailBlock: parts,
+    compactCue: compactParts.join(", "),
+    negative,
+  };
+}
+
+export function compilePanelPrompt(
+  project: StudioProject,
+  panel: StoryboardPanel,
+  chapter?: ChapterEntry,
+): CompiledPromptBundle {
+  const sizeSpec = resolveChapterSize(chapter?.standardSize);
+  const chars = panel.characterIds
+    .map((id) => project.characters.find((c) => c.id === id))
+    .filter((c): c is CharacterEntry => Boolean(c));
+
+  const env: EnvironmentEntry | undefined = project.environments.find(
+    (e) => e.id === panel.environmentId,
+  );
+
+  const chapterNum = chapter?.number || 1;
+  const lockedOutfit: OutfitVersion | undefined = panel.outfitId
+    ? project.outfits.find((o) => o.id === panel.outfitId)
+    : undefined;
+
+  const pickOutfitForChar = (charId: string): OutfitVersion | undefined => {
+    if (lockedOutfit && lockedOutfit.characterId === charId) return lockedOutfit;
+    const charOutfits = project.outfits.filter((o) => o.characterId === charId);
+    const valid = charOutfits
+      .filter(
+        (o) =>
+          o.validFromChapter <= chapterNum &&
+          (o.validToChapter === null || chapterNum <= o.validToChapter),
+      )
+      .sort((a, b) => b.validFromChapter - a.validFromChapter);
+    return valid[0] || charOutfits[0];
+  };
+
+  const outfitBindings: { characterName?: string; outfit: OutfitVersion }[] =
+    chars.length > 0
+      ? chars
+          .map((ch): { characterName?: string; outfit: OutfitVersion } | null => {
+            const out = pickOutfitForChar(ch.id);
+            return out ? { characterName: ch.canonicalName, outfit: out } : null;
+          })
+          .filter((x): x is { characterName?: string; outfit: OutfitVersion } => x !== null)
+      : lockedOutfit
+        ? [{ outfit: lockedOutfit }]
+        : [];
+
+  const styleBlock = `${project.styleProfile.name} (${project.styleProfile.version}): ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`;
+
+  const identityBlock =
+    chars.length > 0
+      ? chars
+          .map(
+            (c) =>
+              `${c.canonicalName} [${c.referenceVersion}]: ${c.visualFixed.ageLook}, ${c.visualFixed.build}, ${c.visualFixed.faceAndEyes}, hair: ${c.visualFixed.hair}, marks: ${c.visualFixed.marks}`,
+          )
+          .join(" | ")
+      : "No named characters in frame (environmental establishing panel).";
+
+  const outfitBlock =
+    outfitBindings.length > 0
+      ? outfitBindings
+          .map(({ characterName, outfit }) =>
+            `${characterName ? `${characterName} wearing ` : ""}${outfit.label} [${outfit.versionTag}]: ${outfit.frontDesc} (${outfit.conditionState})`,
+          )
+          .join(" | ") + (panel.outfitNotes ? ` | Notes: ${panel.outfitNotes}` : "")
+      : panel.outfitNotes || "Default outfit per reference sheet.";
+
+  const stateBlock =
+    chars.length > 0
+      ? chars
+          .map((c) => `${c.canonicalName}: injuries=${c.currentInjuries || "none"}, items=${c.currentItems || "standard"}`)
+          .join(" | ")
+      : "Baseline scene state.";
+
+  const sceneBlock = `${env ? `${env.name} [${env.versionTag}] (${env.landmarks})` : "Unspecified location"}. Action: ${panel.action}. Prior -> Result: ${panel.priorState} -> ${panel.resultingState}. Visual brief: ${panel.englishVisualPrompt}`;
+
+  const matchedMotion = matchMotionRuleForPanel(project, panel);
+
+  const motionRuleNote = matchedMotion
+    ? ` MotionBible [${matchedMotion.framingCode} — ${matchedMotion.shotName}]: ${matchedMotion.narrativeUse}. Axis: ${matchedMotion.axisRule}${matchedMotion.bodyMechanics ? `. Mechanics: ${matchedMotion.bodyMechanics}` : ""}`
+    : "";
+
+  const cameraBlock = `Shot: ${panel.shotType}, Angle: ${panel.cameraAngle}, Axis/Blocking: ${panel.blockingAxis}.${motionRuleNote}`;
+
+  const attachedCharsWithImg = chars.filter((c) => Boolean(c.portraitUrl));
+  const refsSummaryLine =
+    attachedCharsWithImg.length > 0 || Boolean(env?.referenceUrl)
+      ? `SINGLE_FRAME_CONTINUITY: One full-bleed comic scene; each character appears strictly once. Refs: ${[
+          ...attachedCharsWithImg.map(
+            (c) => `Character(${c.canonicalName})=${c.referenceVersion}`,
+          ),
+          ...(env?.referenceUrl ? [`Environment(${env.name})=${env.versionTag}`] : []),
+        ].join(" | ")}`
+      : "SINGLE_FRAME_CONTINUITY: One full-bleed comic scene; each character appears strictly once.";
+
+  const effectiveExtras = resolvePanelBackgroundExtras(panel, env);
+  const bgExtras = buildBackgroundExtrasDirectives(effectiveExtras);
+  const wearDirective = buildOutfitWearDirective(panel.outfitWearCondition);
+  const advStyle = buildAdvancedStyleDirectives(project.styleProfile.advanced);
+
+  const lightBlock = `Lighting: ${panel.lighting}. Color mood: ${panel.colorMood}.`;
+  const guardrails = resolveGuardrails(project);
+  const guardrailPositive = buildImagePositiveGuardrail(guardrails);
+  const guardrailNegative = buildImageNegativeGuardrail(guardrails);
+
+  const hasNonHumanInPanel = chars.some(
+    (c) => inferEntityType(c.canonicalName, c.role, c.entityType, c.visualFixed.ageLook) !== "human",
+  );
+  const exclusions = [
+    project.styleProfile.negativeGlobal,
+    guardrailNegative,
+    panel.exclusions,
+    ...chars.flatMap((c) => c.exclusions),
+    ...bgExtras.negative,
+    ...advStyle.negative,
+    ...(hasNonHumanInPanel
+      ? [
+          "humanoid dragon, dragon-man, gijinka, half-human beast, human face on dragon, human hair on dragon, dragon wearing clothes",
+        ]
+      : []),
+    "character sheet, turnaround sheet, model sheet, multiple views of same character, side-by-side lineup, duplicate figures, split panel, collage, reference sheet",
+    "soft airbrush gradients, glossy plastic skin, shiny nose dot, 3D render look, blurry digital painting, excessive bloom glow, overly symmetrical stock pose",
+    "speech bubbles, comic captions, printed text, Arabic English or Korean letters, Hangul, watermarks, signatures, white borders, panel frames",
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  const ragQuery = `${project.discovery.primaryGenre} ${project.discovery.tone} ${panel.shotType} ${panel.cameraAngle} ${panel.action} ${panel.lighting} ${panel.colorMood} ${env?.name || ""} lineart cel shading framing expression`;
+  const approvedVisualRefs = retrieveApprovedVisualContext(project.knowledgeLibrary, ragQuery, 3);
+  const approvedTextRefs = retrieveApprovedContext(project.knowledgeLibrary, ragQuery, 3, "text");
+
+  const visualRagNote = approvedVisualRefs
+    .map((r) => `${r.title} (${r.yearAndOrigin}): ${r.text.slice(0, 170)}`)
+    .join(" | ");
+  const textRagNote = approvedTextRefs
+    .map((r) => `${r.title}: ${r.text.slice(0, 130)}`)
+    .join(" | ");
+
+  const actionRefGrammar = [
+    chapter?.actionRefNote?.trim(),
+    visualRagNote ? `Approved artist/visual craft RAG (lineart/camera/lighting/framing ONLY): ${visualRagNote}` : "",
+    textRagNote ? `Approved dramatic mood RAG (subtext/tension ONLY): ${textRagNote}` : "",
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
+  const styleRefLine = actionRefGrammar
+    ? `STYLE_REF_GRAMMAR (CRAFT & MOOD ONLY): ${actionRefGrammar}. Borrow camera rhythm, lighting contrast, negative space, linework finish, and dramatic tension ONLY — NEVER copy copyrighted characters, faces, outfits, logos, or identical panel layouts.`
+    : null;
+
+  const artDirectionFinish =
+    "ART_DIRECTION_FINISH: High-budget dark-fantasy anime studio production finish — crisp tapered ink contours (thicker silhouette, hairline inner folds), clean local colors, hard-edge 2-tone cel shading with subtle cool ambient occlusion, selective rim light bloom, expressive eye/brow acting, and clean open atmospheric sky or shadow in the upper frame edge.";
+
+  const prevPanel = chapter
+    ? chapter.panels
+        .filter((p) => p.orderIndex < panel.orderIndex)
+        .sort((a, b) => b.orderIndex - a.orderIndex)[0]
+    : undefined;
+
+  const continuityAnchor = prevPanel
+    ? `CONTINUITY_INHERITANCE (from Panel ${prevPanel.orderIndex}): Carry over identical facial proportions, hair silhouette, outfit wear, lighting family (${prevPanel.lighting}), and color mood (${prevPanel.colorMood}). Prior ending state: ${prevPanel.resultingState}.`
+    : `CONTINUITY_INHERITANCE: Establish baseline character models, lighting family, and palette for this episode.`;
+
+  const outfitConditionDesc = wearDirective ? ` [Wear: ${wearDirective}]` : "";
+  const scienceDirective = panel.scientificPrinciple
+    ? `SCIENTIFIC_WORLD_RULE: ${panel.scientificPrinciple}`
+    : null;
+
+  const structuredText = [
+    `CANVAS: ${sizeSpec.width}x${sizeSpec.height} (${sizeSpec.aspectCss.replace(/\s/g, "")}) — standardized chapter panel frame.`,
+    `STYLE: ${styleBlock}`,
+    ...advStyle.detailBlock,
+    artDirectionFinish,
+    ...(guardrailPositive ? [guardrailPositive] : []),
+    ...(styleRefLine ? [styleRefLine] : []),
+    `IDENTITY: ${identityBlock}`,
+    ...(refsSummaryLine ? [refsSummaryLine] : []),
+    `OUTFIT: ${outfitBlock}${outfitConditionDesc}`,
+    `STATE: ${stateBlock}`,
+    bgExtras.directive,
+    ...(scienceDirective ? [scienceDirective] : []),
+    continuityAnchor,
+    `SCENE: ${sceneBlock}`,
+    `CAMERA: ${cameraBlock}`,
+    `LIGHT/COLOR: ${lightBlock}`,
+    `EXCLUSIONS: ${exclusions}`,
+    `CLEAN_ARTWORK: Pure borderless full-bleed artwork only.`,
+  ].join("\n");
+
+  const clipWords = (s: string, max: number): string => {
+    const t = s.trim();
+    if (t.length <= max) return t;
+    const sub = t.slice(0, max);
+    const sep = Math.max(sub.lastIndexOf(", "), sub.lastIndexOf(" "));
+    return (sep > max * 0.55 ? sub.slice(0, sep) : sub).replace(/[,;\s-]+$/, "").trim();
+  };
+
+  const activeChars = prioritizePanelCharacters(project, panel, 3);
+  const turnaroundAngle = resolveTurnaroundAngleLabel(
+    panel.shotType,
+    panel.cameraAngle,
+    panel.blockingAxis,
+  );
+  const cameraDirective = formatCameraFramingDirective(
+    panel.shotType || "",
+    panel.cameraAngle || "",
+    panel.blockingAxis || "",
+  );
+  const interlock = buildPanelInterlockContext(project, panel, chapter);
+  const richEnvCue = buildRichEnvironmentVisualCue(env, panel.lighting, panel.colorMood);
+  const motionMechanicCue = clipWords(
+    stripNonVisualTriggers(
+      [matchedMotion?.bodyMechanics, matchedMotion?.lensAndDepth].filter(Boolean).join(", "),
+    ),
+    130,
+  );
+
+  const cleanVisualAction = clipWords(
+    stripNonVisualTriggers(panel.englishVisualPrompt || "") ||
+      stripNonVisualTriggers(`${panel.action || ""}. ${panel.resultingState || ""}`),
+    310,
+  );
+
+  const compactCharCues = clipWords(
+    activeChars
+      .map((c) => {
+        const entityType = inferEntityType(c.canonicalName, c.role, c.entityType, c.visualFixed.ageLook);
+        if (entityType !== "human") {
+          const anatomy = clipWords(
+            stripNonVisualTriggers(`${c.visualFixed.ageLook || ""}, ${c.visualFixed.faceAndEyes || ""}`),
+            95,
+          );
+          const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 45);
+          const label =
+            entityType === "dragon"
+              ? "NON-HUMAN WINGED DRAGON BEAST (NO human face/hair/clothes)"
+              : entityType === "spirit"
+                ? "NON-HUMAN SHADOW SPIRIT (NO human face/body/clothes)"
+                : "NON-HUMAN MONSTER CREATURE (NO human face/hair/clothes)";
+          return `${c.canonicalName} [${label}]: ${[anatomy, marks].filter(Boolean).join(", ")}`;
+        }
+        const out = pickOutfitForChar(c.id);
+        const ageBuild = clipWords(stripNonVisualTriggers(`${c.visualFixed.ageLook || ""}, ${c.visualFixed.build || ""}`), 58);
+        const face = clipWords(stripNonVisualTriggers(c.visualFixed.faceAndEyes || ""), 96);
+        const hair = clipWords(stripNonVisualTriggers(c.visualFixed.hair || ""), 82);
+        const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 84);
+        const wear = out
+          ? clipWords(summarizeOutfitAscii(out.frontDesc, out.label), 76)
+          : "consistent attire";
+        return `${c.canonicalName}: ${[ageBuild, face, hair ? `hair: ${hair}` : "", marks && marks.toLowerCase() !== "none" ? `distinctive mark: ${marks}` : "", `wearing ${wear}`].filter(Boolean).join(", ")}`;
+      })
+      .join("; "),
+    680,
+  );
+
+  const cleanStyleLine = clipWords(
+    stripNonVisualTriggers(
+      `${project.styleProfile.lineworkAndTone || ""}. ${project.styleProfile.colorPaletteDesc || ""}`,
+    ),
+    150,
+  );
+
+  const compactGuardrailParts: string[] = [];
+  if (guardrails.enabled) {
+    if (guardrails.modestClothing) compactGuardrailParts.push("modest full-coverage layered garments for humans");
+    if (guardrails.preferHijabForWomen) compactGuardrailParts.push("female characters wearing modest headscarf");
+    if (guardrails.noShirkOrOccult) compactGuardrailParts.push("clean energy visuals without ritual symbols");
+  }
+  const guardrailCue = compactGuardrailParts.join(", ");
+
+  const compactRagCraftCue = clipWords(
+    approvedVisualRefs
+      .map((r) =>
+        stripNonVisualTriggers(`${r.text || ""} ${r.title || ""}`)
+          .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g, " ")
+          .replace(/\(\s*[-:,.;·•]*\s*\)/g, " ")
+          .replace(/\s{2,}/g, " ")
+          .trim(),
+      )
+      .filter((s) => /[a-zA-Z]{4,}/.test(s))
+      .join("; "),
+    140,
+  );
+
+  const compactImagePrompt = [
+    `${cameraDirective}. Ref angle: ${turnaroundAngle.labelEn}.`,
+    motionMechanicCue
+      ? `Motion & Lens: ${motionMechanicCue}.`
+      : "Dynamic asymmetrical acting pose with foreshortened limbs matching camera angle, never stiff standing.",
+    cleanVisualAction ? `Scene: ${cleanVisualAction}.` : "",
+    panel.scientificPrinciple ? `Physics/Science: ${clipWords(panel.scientificPrinciple, 90)}.` : "",
+    interlock.compactInterlock ? `Continuity: ${interlock.compactInterlock}.` : "",
+    compactCharCues
+      ? `Cast once each: ${compactCharCues}${wearDirective ? ` (${wearDirective})` : ""}.`
+      : "Empty atmospheric scene.",
+    bgExtras.compactCue ? `Background: ${bgExtras.compactCue}` : "",
+    `Setting: ${richEnvCue}.`,
+    `Style: ${cleanStyleLine || "Dark-fantasy anime cel-shaded art, crisp ink outlines, 2-tone shadows, rim glow"}${advStyle.compactCue ? `, ${advStyle.compactCue}` : ""}, ${guardrailCue ? `${guardrailCue}, ` : ""}clean upper sky, borderless.`,
+    compactRagCraftCue ? `Visual Craft: ${compactRagCraftCue}.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  let lastModelNodeId = "4";
+  const secondaryCharNodes: Record<string, unknown> = {};
+  if (chars[1]) {
+    secondaryCharNodes["11"] = {
+      class_type: "LoadImage",
+      inputs: {
+        image: chars[1].portraitUrl || "secondary_character_ref.png",
+      },
+      _meta: { title: `Secondary Character Reference (${chars[1].canonicalName})` },
+    };
+    secondaryCharNodes["12"] = {
+      class_type: "IPAdapterAdvanced",
+      inputs: {
+        model: [lastModelNodeId, 0],
+        ipadapter: ["2", 1],
+        image: ["11", 0],
+        weight: 0.72,
+        weight_type: "style and composition",
+        combine_embeds: "concat",
+        start_at: 0.0,
+        end_at: 0.9,
+      },
+      _meta: { title: "Secondary Character IP-Adapter" },
+    };
+    lastModelNodeId = "12";
+  }
+
+  const envRefNodes: Record<string, unknown> = {};
+  if (env?.referenceUrl) {
+    envRefNodes["13"] = {
+      class_type: "LoadImage",
+      inputs: {
+        image: env.referenceUrl,
+      },
+      _meta: { title: `Environment Reference (${env.name})` },
+    };
+    envRefNodes["14"] = {
+      class_type: "IPAdapterAdvanced",
+      inputs: {
+        model: [lastModelNodeId, 0],
+        ipadapter: ["2", 1],
+        image: ["13", 0],
+        weight: 0.45,
+        weight_type: "composition",
+        combine_embeds: "concat",
+        start_at: 0.0,
+        end_at: 0.75,
+      },
+      _meta: { title: "Environment Composition IP-Adapter" },
+    };
+    lastModelNodeId = "14";
+  }
+
+  const comfyWorkflow = {
+    meta: {
+      panel_id: panel.id,
+      order_index: panel.orderIndex,
+      workflow_version: "comfy-manhwa-ipadapter-storydiffusion-v3",
+      open_source_stack: [
+        "cubiq/ComfyUI_IPAdapter_plus (MIT) — consistent character face & environment style",
+        "HVision-NKU/StoryDiffusion (Apache-2.0) — consistent self-attention across sequential panels",
+        "Animagine XL 4.0 (CreativeML Open RAIL++-M) — Commercial-allowed anime/manhwa base checkpoint",
+      ],
+      references: chars.map((c) => ({
+        character: c.id,
+        name: c.canonicalName,
+        version: c.referenceVersion,
+        approved: c.referenceApproved,
+        portrait_ref: c.portraitUrl || "{{UPLOAD_CHARACTER_SHEET}}",
+      })),
+      environment: env
+        ? {
+            id: env.id,
+            name: env.name,
+            version: env.versionTag,
+            reference_url: env.referenceUrl || "{{UPLOAD_ENV_REF}}",
+          }
+        : null,
+      motion_rule: matchedMotion
+        ? {
+            id: matchedMotion.id,
+            code: matchedMotion.framingCode,
+            shot: matchedMotion.shotName,
+            axis: matchedMotion.axisRule,
+          }
+        : null,
+      continuity_from_panel: prevPanel ? prevPanel.orderIndex : null,
+    },
+    "1": {
+      class_type: "CheckpointLoaderSimple",
+      inputs: {
+        ckpt_name: "animagine-xl-4.0-opt.safetensors",
+      },
+    },
+    "2": {
+      class_type: "IPAdapterUnifiedLoader",
+      inputs: {
+        model: ["1", 0],
+        preset: "PLUS FACE (portraits)",
+      },
+    },
+    "3": {
+      class_type: "LoadImage",
+      inputs: {
+        image: chars[0]?.portraitUrl || "character_ref_sheet.png",
+      },
+      _meta: { title: "Primary Character Reference (IP-Adapter)" },
+    },
+    "4": {
+      class_type: "IPAdapterAdvanced",
+      inputs: {
+        model: ["2", 0],
+        ipadapter: ["2", 1],
+        image: ["3", 0],
+        weight: 0.78,
+        weight_type: "style and composition",
+        combine_embeds: "concat",
+        start_at: 0.0,
+        end_at: 0.92,
+      },
+    },
+    ...secondaryCharNodes,
+    ...envRefNodes,
+    "5": {
+      class_type: "EmptyLatentImage",
+      inputs: {
+        width: sizeSpec.width,
+        height: sizeSpec.height,
+        batch_size: 1,
+      },
+    },
+    "6": {
+      class_type: "CLIPTextEncode",
+      inputs: {
+        clip: ["1", 1],
+        text: structuredText.replace(/\n/g, " "),
+      },
+      _meta: { title: "Positive Prompt (Manhwa Style + World_weaver Continuity)" },
+    },
+    "7": {
+      class_type: "CLIPTextEncode",
+      inputs: {
+        clip: ["1", 1],
+        text: exclusions,
+      },
+      _meta: { title: "Negative Prompt" },
+    },
+    "8": {
+      class_type: "KSampler",
+      inputs: {
+        model: [lastModelNodeId, 0],
+        positive: ["6", 0],
+        negative: ["7", 0],
+        latent_image: ["5", 0],
+        seed: panel.seed || 482910,
+        steps: 28,
+        cfg: 6.0,
+        sampler_name: "euler_ancestral",
+        scheduler: "normal",
+        denoise: 1.0,
+      },
+    },
+    "9": {
+      class_type: "VAEDecode",
+      inputs: {
+        samples: ["8", 0],
+        vae: ["1", 2],
+      },
+    },
+    "10": {
+      class_type: "SaveImage",
+      inputs: {
+        filename_prefix: `sifr_ch${chapter?.number || 1}_p${panel.orderIndex}`,
+        images: ["9", 0],
+      },
+    },
+    story_diffusion_batch_note:
+      "لمزيد من ثبات الملابس والوجوه عبر عدة لوحات متتالية، مرّر أوصاف اللوحات المتتالية معًا عبر عقدة StoryDiffusion (Apache-2.0) بنفس البذرة والمرجع.",
+  };
+
+  const openaiPayload = {
+    model: project.modelProfiles.find((m) => m.id === project.activeModelProfileId)?.imageAdapter || "openai-compatible-image",
+    prompt: `${structuredText}\n(Avoid: ${exclusions})`,
+    size: sizeSpec.openaiSize,
+    n: 1,
+    references_attached: [
+      ...attachedCharsWithImg.map((c) => ({ kind: "character", name: c.canonicalName, version: c.referenceVersion })),
+      ...(env?.referenceUrl ? [{ kind: "environment", name: env.name, version: env.versionTag }] : []),
+    ],
+    metadata: {
+      project_id: project.id,
+      panel_id: panel.id,
+      style_version: project.styleProfile.version,
+      standard_size: `${sizeSpec.width}x${sizeSpec.height}`,
+      lettering_layer: "excluded",
+    },
+  };
+
+  return {
+    structuredText,
+    compactImagePrompt,
+    negativePrompt: exclusions,
+    comfyWorkflowJson: JSON.stringify(comfyWorkflow, null, 2),
+    openaiPayloadJson: JSON.stringify(openaiPayload, null, 2),
+  };
+}
+
+export function runLocalContinuityAudit(
+  project: StudioProject,
+  chapter: ChapterEntry,
+  textToCheck: string,
+): ContinuityIssue[] {
+  const issues: ContinuityIssue[] = [];
+  const normalized = textToCheck || "";
+  if (!normalized.trim()) {
+    return issues;
+  }
+
+  // 1. Check author's explicit avoids
+  const avoidTokens = project.discovery.avoids
+    .split(/[،,;\n]/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3);
+
+  avoidTokens.forEach((avoid, idx) => {
+    if (normalized.includes(avoid)) {
+      issues.push({
+        id: `loc-avoid-${idx}`,
+        severity: "warning",
+        category: "محظورات الكاتب",
+        excerpt: avoid,
+        explanation: `النص يحتوي عبارة مطابقة لأحد القيود التي استبعدها الكاتب في بطاقة الفكرة ("${avoid}").`,
+        suggestion: "أعد صياغة المقطع أو راجع سبب ظهور العبارة لتبقى القصة متوافقة مع توجيهك.",
+        source: "local",
+      });
+    }
+  });
+
+  // 2. Check character knowledge leaks (only before knownFromChapter)
+  project.characters.forEach((char) => {
+    const appearsInChapter = normalized.includes(char.canonicalName.split(" ")[0]);
+    if (!appearsInChapter) return;
+    char.knowledgeMatrix.forEach((rule) => {
+      const knowsNow = rule.knownFromChapter !== null && chapter.number >= rule.knownFromChapter;
+      if (!knowsNow && rule.forbiddenPhraseHint && normalized.includes(rule.forbiddenPhraseHint)) {
+        issues.push({
+          id: `loc-know-${char.id}-${rule.id}`,
+          severity: "error",
+          category: "تسرّب معرفة شخصية",
+          excerpt: rule.forbiddenPhraseHint,
+          explanation: `ظهرت إشارة إلى «${rule.forbiddenPhraseHint}» في فصل تظهر فيه ${char.canonicalName}، رغم أن سجل المعرفة يوضح أنها لم تكتشف «${rule.secretOrFact}» بعد في الفصل ${chapter.number}.`,
+          suggestion: "احجب المعلومة عن الشخصية أو حدّث فصل الكشف في موسوعة الشخصيات إذا كان ذلك قرارًا سرديًا مقصودًا.",
+          source: "local",
+        });
+      }
+    });
+  });
+
+  // 3. Check locked world facts validity
+  const expiredFacts: WorldFact[] = project.worldFacts.filter(
+    (f) => f.status === "deprecated" || (f.validToChapter !== null && chapter.number > f.validToChapter),
+  );
+  expiredFacts.forEach((fact) => {
+    const keyword = fact.category;
+    if (keyword.length >= 4 && normalized.includes(keyword)) {
+      issues.push({
+        id: `loc-fact-${fact.id}`,
+        severity: "note",
+        category: "مراجعة حقيقة زمنية",
+        excerpt: fact.fact.slice(0, 60),
+        explanation: `ذُكر مجال «${keyword}» المرتبط بحقيقة منتهية أو ملغاة بعد الفصل ${fact.validToChapter ?? "-"}.`,
+        suggestion: "تحقق أن المقطع لا يعامل قاعدة قديمة على أنها سارية في هذا الفصل.",
+        source: "local",
+      });
+    }
+  });
+
+  // 4. Verify outfit validity warning
+  project.outfits.forEach((outfit) => {
+    if (
+      outfit.validToChapter !== null &&
+      chapter.number > outfit.validToChapter &&
+      normalized.includes(outfit.label)
+    ) {
+      issues.push({
+        id: `loc-outfit-${outfit.id}`,
+        severity: "warning",
+        category: "صلاحية زي",
+        excerpt: outfit.label,
+        explanation: `الزي «${outfit.label}» مخصص حتى الفصل ${outfit.validToChapter} فقط، لكنه مذكور في الفصل ${chapter.number}.`,
+        suggestion: "بدّل المرجع إلى الزي اللاحق أو وسّع صلاحية الزي في موسوعة الملابس.",
+        source: "local",
+      });
+    }
+  });
+
+  // 5. Check Islamic content & ethics guardrails locally
+  const guardrailIssues = scanTextForGuardrailViolations(normalized, resolveGuardrails(project));
+  issues.push(...guardrailIssues);
+
+  return issues;
+}
+
+export interface DiffToken {
+  type: "same" | "add" | "remove";
+  value: string;
+}
+
+export function computeLineDiff(oldText: string, newText: string): DiffToken[] {
+  const a = oldText.split("\n");
+  const b = newText.split("\n");
+  const m = a.length;
+  const n = b.length;
+
+  const dp: number[][] = Array.from({ length: m + 1 }, () => Array<number>(n + 1).fill(0));
+  for (let i = 1; i <= m; i++) {
+    for (let j = 1; j <= n; j++) {
+      if (a[i - 1] === b[j - 1]) {
+        dp[i][j] = dp[i - 1][j - 1] + 1;
+      } else {
+        dp[i][j] = Math.max(dp[i - 1][j], dp[i][j - 1]);
+      }
+    }
+  }
+
+  const out: DiffToken[] = [];
+  let i = m;
+  let j = n;
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && a[i - 1] === b[j - 1]) {
+      out.push({ type: "same", value: a[i - 1] });
+      i--;
+      j--;
+    } else if (j > 0 && (i === 0 || dp[i][j - 1] >= dp[i - 1][j])) {
+      out.push({ type: "add", value: b[j - 1] });
+      j--;
+    } else {
+      out.push({ type: "remove", value: a[i - 1] });
+      i--;
+    }
+  }
+  return out.reverse();
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  if (typeof crypto !== "undefined" && crypto.subtle) {
+    const encoded = new TextEncoder().encode(input);
+    const buffer = await crypto.subtle.digest("SHA-256", encoded);
+    return Array.from(new Uint8Array(buffer))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+  // Minimal deterministic fallback if crypto.subtle unavailable
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(64, "0");
+}
+
+export function buildMarkdownBible(project: StudioProject): string {
+  const lines: string[] = [
+    `# ${project.title}`,
+    "",
+    `- الشكل: ${project.format}`,
+    `- الأسلوب البصري: ${project.styleProfile.name} (${project.styleProfile.version})`,
+    `- آخر تحديث: ${project.updatedAt}`,
+    "",
+    "## ملخص الفكرة",
+    `**الجملة المحورية:** ${project.synopsis.logline}`,
+    "",
+    project.synopsis.premise,
+    "",
+    `- **الوعد الدرامي:** ${project.synopsis.dramaticPromise}`,
+    `- **المحور العاطفي:** ${project.synopsis.emotionalCore}`,
+    "",
+    "## مخطط القصة",
+    ...project.outline.map((b, idx) => `${idx + 1}. **${b.stageLabel}** (${b.status}): ${b.summary}`),
+    "",
+    "## حقائق العالم (Story Bible)",
+    ...project.worldFacts.map(
+      (f) =>
+        `- [${f.status}] (${f.category} | من الفصل ${f.validFromChapter}${f.validToChapter ? ` إلى ${f.validToChapter}` : "+"}): ${f.fact}`,
+    ),
+    "",
+    "## الشخصيات (Character Bible)",
+    ...project.characters.flatMap((c) => [
+      `### ${c.canonicalName} — ${c.role}`,
+      `- الهدف: ${c.externalGoal}`,
+      `- العيب: ${c.flaw}`,
+      `- الوصف البصري: ${c.visualFixed.ageLook}، ${c.visualFixed.faceAndEyes}، ${c.visualFixed.hair}، علامات: ${c.visualFixed.marks}`,
+      `- ممنوعات بصرية: ${c.exclusions.join("، ")}`,
+      "",
+    ]),
+    "## الفصول",
+    ...project.chapters.flatMap((ch) => {
+      const rev = ch.revisions.find((r) => r.id === ch.activeRevisionId);
+      return [
+        `### الفصل ${ch.number}: ${ch.title} (${ch.status})`,
+        `**الهدف:** ${ch.plan.objective}`,
+        "",
+        rev ? rev.text : "_لم تُصغ مسودة بعد._",
+        "",
+      ];
+    }),
+  ];
+  return lines.join("\n");
+}
+
+export function buildConsistencyFingerprintInput(
+  project: StudioProject,
+  panel: StoryboardPanel,
+): string {
+  const chars = panel.characterIds
+    .slice()
+    .sort()
+    .map((id) => project.characters.find((c) => c.id === id))
+    .filter((c): c is CharacterEntry => Boolean(c))
+    .map((c) => ({
+      id: c.id,
+      ref: c.referenceVersion,
+      visualFixed: c.visualFixed,
+      exclusions: c.exclusions,
+    }));
+  const env = project.environments.find((e) => e.id === panel.environmentId);
+  const outfit = panel.outfitId ? project.outfits.find((o) => o.id === panel.outfitId) : null;
+  return JSON.stringify({
+    style: {
+      id: project.styleProfile.id,
+      version: project.styleProfile.version,
+      lineworkAndTone: project.styleProfile.lineworkAndTone,
+      colorPaletteDesc: project.styleProfile.colorPaletteDesc,
+      negativeGlobal: project.styleProfile.negativeGlobal,
+    },
+    characters: chars,
+    outfit: outfit ? { id: outfit.id, versionTag: outfit.versionTag, frontDesc: outfit.frontDesc } : null,
+    environment: env ? { id: env.id, versionTag: env.versionTag, landmarks: env.landmarks } : null,
+    panel: {
+      id: panel.id,
+      seed: panel.seed,
+      shotType: panel.shotType,
+      cameraAngle: panel.cameraAngle,
+      englishVisualPrompt: panel.englishVisualPrompt,
+      bubbles: panel.bubbles.map((b) => ({
+        kind: b.kind,
+        text: b.text,
+        x: b.xPercent,
+        y: b.yPercent,
+        w: b.widthPercent,
+      })),
+    },
+  });
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function wrapLines(text: string, maxChars: number): string[] {
+  const words = text.trim().split(/\s+/);
+  const lines: string[] = [];
+  let current = "";
+  for (const w of words) {
+    if (!current) {
+      current = w;
+    } else if (current.length + 1 + w.length <= maxChars) {
+      current += ` ${w}`;
+    } else {
+      lines.push(current);
+      current = w;
+    }
+  }
+  if (current) lines.push(current);
+  return lines.length > 0 ? lines : [""];
+}
+
+export function buildPanelSvg(panel: StoryboardPanel, chapter?: ChapterEntry): string {
+  const chSpec = resolveChapterSize(chapter?.standardSize);
+  const dims =
+    panel.panelFormat === "portrait"
+      ? { W: 900, H: 1200 }
+      : panel.panelFormat === "square"
+        ? { W: 1000, H: 1000 }
+        : panel.panelFormat === "wide"
+          ? { W: 1200, H: 675 }
+          : { W: chSpec.width, H: chSpec.height };
+  const { W, H } = dims;
+  const safeImg =
+    panel.imageUrl && /^(\/|https?:\/\/|data:image\/)/i.test(panel.imageUrl)
+      ? panel.imageUrl
+      : null;
+
+  const bg = safeImg
+    ? `<image href="${escapeXml(safeImg)}" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="xMidYMid slice" />`
+    : `<rect x="0" y="0" width="${W}" height="${H}" fill="#eef0f4" />
+       <text x="${W / 2}" y="${H / 2 - 12}" text-anchor="middle" font-family="IBM Plex Sans Arabic, Arial, sans-serif" font-size="30" font-weight="700" fill="#121826">لوحة ${panel.orderIndex}</text>
+       <text x="${W / 2}" y="${H / 2 + 28}" text-anchor="middle" font-family="IBM Plex Sans Arabic, Arial, sans-serif" font-size="18" fill="#526071">${escapeXml(panel.action.slice(0, 90))}</text>`;
+
+  const bubblesSvg = panel.bubbles
+    .map((b) => {
+      const bx = (b.xPercent / 100) * W;
+      const by = (b.yPercent / 100) * H;
+      const bw = Math.max(180, (b.widthPercent / 100) * W);
+      const fontSize = b.fontSize === "lg" ? 28 : b.fontSize === "sm" ? 18 : 22;
+      const maxChars = Math.max(10, Math.floor((bw - 40) / (fontSize * 0.56)));
+      const fullText = b.showSpeaker && b.speaker ? `${b.speaker}: ${b.text}` : b.text;
+      const lines = wrapLines(fullText, maxChars);
+      const lineH = fontSize * 1.45;
+      const bh = Math.max(64, lines.length * lineH + 34);
+      const textStartY = by + 20 + fontSize * 0.9;
+
+      const svgFont =
+        b.fontFamily === "serif"
+          ? "Amiri, Georgia, serif"
+          : b.fontFamily === "sfx"
+            ? "Lalezar, Amiri, sans-serif"
+            : b.fontFamily === "comic"
+              ? "Alexandria, IBM Plex Sans Arabic, sans-serif"
+              : b.kind === "sfx"
+                ? "Lalezar, Amiri, sans-serif"
+                : b.kind === "narration"
+                  ? "Amiri, Georgia, serif"
+                  : "Alexandria, IBM Plex Sans Arabic, sans-serif";
+      const pk = b.palette && b.palette !== "auto" ? b.palette : "";
+      const rot = typeof b.rotation === "number" ? b.rotation : b.kind === "sfx" ? -7 : 0;
+      const gTransform = rot !== 0 ? ` transform="rotate(${rot} ${bx + bw / 2} ${by + bh / 2})"` : "";
+      const sfxFill =
+        pk === "crimson" ? "#fb7185" : pk === "ice" ? "#7dd3fc" : pk === "ink" ? "#cbd5e1" : "#fbbf24";
+      const isDarkNar = pk !== "parchment";
+      const narFill =
+        pk === "crimson" ? "#1a0b10" : pk === "ice" ? "#091522" : pk === "ink" ? "#070a10" : pk === "parchment" ? "#fbf4e4" : "#0c111b";
+      const narStroke =
+        pk === "crimson" ? "#fb7185" : pk === "ice" ? "#7dd3fc" : pk === "ink" ? "#94a3b8" : pk === "parchment" ? "#4b3826" : "#d6b372";
+      const speechDark = b.bubbleStyle === "dark" || b.bubbleStyle === "electronic" || pk === "ink";
+      const speechFill = speechDark ? "#0d1118" : pk === "parchment" ? "#fcf6e8" : "#ffffff";
+      const speechStroke =
+        b.bubbleStyle === "electronic" ? "#38bdf8" : speechDark ? "#e2c285" : pk === "crimson" ? "#881337" : pk === "ice" ? "#0c4a6e" : "#0f172a";
+      const txtFill =
+        b.kind === "sfx"
+          ? sfxFill
+          : b.kind === "narration"
+            ? isDarkNar ? "#faf3e3" : "#231910"
+            : speechDark ? "#fef3c7" : "#0f172a";
+
+      const textEls = lines
+        .map(
+          (line, idx) =>
+            `<text x="${bx + bw / 2}" y="${textStartY + idx * lineH}" text-anchor="middle" direction="rtl" font-family="${svgFont}" font-size="${b.kind === "sfx" ? fontSize + 18 : fontSize}" font-weight="${b.kind === "sfx" || b.bubbleStyle === "shout" ? "800" : b.kind === "speech" ? "600" : "500"}" fill="${txtFill}" ${b.kind === "sfx" ? 'stroke="#090d16" stroke-width="8" stroke-linejoin="round" paint-order="stroke fill"' : ""}>${escapeXml(line)}</text>`,
+        )
+        .join("");
+
+      if (b.kind === "sfx") {
+        return `<g${gTransform}>${textEls}</g>`;
+      }
+      if (b.kind === "narration") {
+        return `<g${gTransform}>
+          <rect x="${bx}" y="${by}" width="${bw}" height="${bh}" rx="2" fill="${narFill}" fill-opacity="0.92" stroke="${narStroke}" stroke-width="2" />
+          <rect x="${bx + 4}" y="${by + 4}" width="${bw - 8}" height="${bh - 8}" rx="1" fill="none" stroke="${narStroke}" stroke-opacity="0.32" stroke-width="1" />
+          ${textEls}
+        </g>`;
+      }
+      if (b.kind === "thought") {
+        const cx = bx + bw / 2;
+        const cy = by + bh / 2;
+        const rays = Array.from({ length: 36 }, (_, i) => {
+          const ang = (i / 36) * Math.PI * 2;
+          const rIn = i % 3 === 0 ? 0.8 : 0.88;
+          const rOut = i % 3 === 0 ? 1.05 : 0.99;
+          return `<line x1="${(cx + Math.cos(ang) * (bw / 2) * rIn).toFixed(1)}" y1="${(cy + Math.sin(ang) * (bh / 2) * rIn).toFixed(1)}" x2="${(cx + Math.cos(ang) * (bw / 2) * rOut).toFixed(1)}" y2="${(cy + Math.sin(ang) * (bh / 2) * rOut).toFixed(1)}" stroke="#111827" stroke-width="${i % 3 === 0 ? 2 : 1.3}" />`;
+        }).join("");
+        return `<g${gTransform}>
+          <ellipse cx="${cx}" cy="${cy}" rx="${bw / 2 - 4}" ry="${bh / 2 - 4}" fill="#ffffff" />
+          ${rays}
+          ${textEls}
+        </g>`;
+      }
+      const tailX =
+        b.tail === "right" || b.tail === "top-right"
+          ? bx + bw - 52
+          : b.tail === "left" || b.tail === "top-left"
+            ? bx + 52
+            : b.tail === "center"
+              ? bx + bw / 2
+              : null;
+      const isTopTail = b.tail === "top-left" || b.tail === "top-right";
+      const tailSvg =
+        tailX !== null
+          ? isTopTail
+            ? `<path d="M ${tailX - 14},${by + 10} Q ${tailX - 6},${by - 14} ${tailX + 4},${by - 28} Q ${tailX + 10},${by - 10} ${tailX + 16},${by + 10} Z" fill="${speechFill}" stroke="${speechStroke}" stroke-width="2.5" />`
+            : `<path d="M ${tailX - 14},${by + bh - 10} Q ${tailX - 6},${by + bh + 14} ${tailX + 4},${by + bh + 28} Q ${tailX + 10},${by + bh + 10} ${tailX + 16},${by + bh - 10} Z" fill="${speechFill}" stroke="${speechStroke}" stroke-width="2.5" />`
+          : "";
+      const dashAttr = b.bubbleStyle === "whisper" ? ' stroke-dasharray="8 5"' : "";
+      return `<g${gTransform}>
+        ${tailSvg}
+        <ellipse cx="${bx + bw / 2}" cy="${by + bh / 2}" rx="${bw / 2}" ry="${bh / 2}" fill="${speechFill}" stroke="${speechStroke}" stroke-width="${b.bubbleStyle === "shout" ? 4 : 3}"${dashAttr} />
+        ${textEls}
+      </g>`;
+    })
+    .join("\n");
+
+  const inkSvg =
+    panel.inkStrokes && panel.inkStrokes.length > 0
+      ? `<g transform="scale(${(W / 400).toFixed(4)} ${(H / 640).toFixed(4)})">${panel.inkStrokes
+          .map(
+            (s) =>
+              `<path d="${escapeXml(s.path)}" fill="${escapeXml(s.color)}" fill-opacity="${s.opacity ?? 0.92}" />`,
+          )
+          .join("")}</g>`
+      : "";
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  ${bg}
+  ${inkSvg}
+  ${bubblesSvg}
+</svg>`;
+}
+
+export function buildModelSwitchPack(project: StudioProject): string {
+  const pack = {
+    schema: "sifr-portable-identity-pack/v1",
+    projectId: project.id,
+    title: project.title,
+    exportedAt: new Date().toISOString(),
+    lockedStyleProfile: project.styleProfile,
+    lockedWorldFacts: project.worldFacts.filter((f) => f.status === "locked" || f.status === "approved"),
+    characters: project.characters.map((c) => ({
+      id: c.id,
+      canonicalName: c.canonicalName,
+      referenceVersion: c.referenceVersion,
+      referenceApproved: c.referenceApproved,
+      hasPortraitImage: Boolean(c.portraitUrl),
+      visualFixed: c.visualFixed,
+      exclusions: c.exclusions,
+      currentInjuries: c.currentInjuries,
+      currentItems: c.currentItems,
+      knowledgeMatrix: c.knowledgeMatrix,
+    })),
+    outfits: project.outfits,
+    environments: project.environments.map((e) => ({
+      id: e.id,
+      name: e.name,
+      versionTag: e.versionTag,
+      compassLayout: e.compassLayout,
+      landmarks: e.landmarks,
+      lightingDefault: e.lightingDefault,
+      stateChanges: e.stateChanges,
+      hasReferenceImage: Boolean(e.referenceUrl),
+    })),
+    chapters: project.chapters.map((ch) => ({
+      number: ch.number,
+      title: ch.title,
+      status: ch.status,
+      snapshotId: ch.latestSnapshot?.id || null,
+      panels: ch.panels.map((p) => {
+        const compiled = compilePanelPrompt(project, p, ch);
+        return {
+          id: p.id,
+          orderIndex: p.orderIndex,
+          seed: p.seed,
+          outfitId: p.outfitId || null,
+          characterIds: p.characterIds,
+          environmentId: p.environmentId,
+          canonicalPrompt: compiled.structuredText,
+          negativePrompt: compiled.negativePrompt,
+          bubbles: p.bubbles,
+        };
+      }),
+    })),
+  };
+  return JSON.stringify(pack, null, 2);
+}
+
+export function triggerFileDownload(filename: string, content: string, mimeType: string) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

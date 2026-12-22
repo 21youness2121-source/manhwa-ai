@@ -1,0 +1,102 @@
+{
+  "resetDate": "2026-12-22",
+  "providers": {
+    "gemini-server": {
+      "usedToday": 11,
+      "dailyLimit": 250,
+      "lastUsedAt": "2026-12-22T17:20:11.203Z",
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "gemini-helium"
+    },
+    "groq-free": {
+      "usedToday": 0,
+      "dailyLimit": 100,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "llama-3.3-70b-versatile"
+    },
+    "openrouter-free": {
+      "usedToday": 0,
+      "dailyLimit": 50,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "deepseek/deepseek-r1-0528:free"
+    },
+    "cloudflare-text": {
+      "usedToday": 0,
+      "dailyLimit": 120,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+    },
+    "openai-compatible": {
+      "usedToday": 0,
+      "dailyLimit": 200,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "custom-model"
+    },
+    "anthropic": {
+      "usedToday": 0,
+      "dailyLimit": 100,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "claude-sonnet-4-20250514"
+    },
+    "ollama-local": {
+      "usedToday": 0,
+      "dailyLimit": 999,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "qwen2.5:7b"
+    },
+    "gemini-image": {
+      "usedToday": 0,
+      "dailyLimit": 40,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "gemini-3.1-flash-lite-image"
+    },
+    "cloudflare-ai": {
+      "usedToday": 0,
+      "dailyLimit": 80,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "@cf/black-forest-labs/flux-2-klein-4b"
+    },
+    "pollinations-free": {
+      "usedToday": 0,
+      "dailyLimit": 60,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "flux"
+    },
+    "comfyui": {
+      "usedToday": 0,
+      "dailyLimit": 200,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "animagine-xl-4.0-opt.safetensors"
+    },
+    "custom-image": {
+      "usedToday": 0,
+      "dailyLimit": 100,
+      "lastUsedAt": null,
+      "lastError": null,
+      "failoverOutCount": 0,
+      "model": "custom-image"
+    }
+  },
+  "failoverEvents": []
+}
