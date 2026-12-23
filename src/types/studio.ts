@@ -61,11 +61,16 @@ export interface KnowledgeRule {
 
 export type CharacterEntityType = "human" | "dragon" | "creature" | "spirit";
 
+export type CharacterGender = "male" | "female";
+
 export interface CharacterEntry {
   id: string;
   canonicalName: string;
   aliases: string[];
   entityType?: CharacterEntityType;
+  gender?: CharacterGender;
+  primaryGarment?: string;
+  primaryColorHex?: string;
   role: string;
   externalGoal: string;
   internalNeed: string;
@@ -97,10 +102,18 @@ export interface OutfitVersion {
   versionTag: string;
   validFromChapter: number;
   validToChapter: number | null;
+  garmentCategory?: string;
+  primaryColorHex?: string;
   frontDesc: string;
   backDesc: string;
   materialsAndColors: string;
   conditionState: string;
+}
+
+export interface EnvironmentSpatialZones {
+  foreground: string;
+  midground: string;
+  background: string;
 }
 
 export interface EnvironmentEntry {
@@ -113,6 +126,10 @@ export interface EnvironmentEntry {
   weatherAndTime: string;
   materialsAndPalette: string;
   stateChanges: string;
+  spatialZones?: EnvironmentSpatialZones;
+  movementPaths?: string;
+  elevationAndScale?: string;
+  sheetMode?: "single-establishing" | "multi-angle-sheet";
   englishDesc?: string;
   defaultExtras?: BackgroundExtras;
   referenceUrl: string | null;
@@ -360,6 +377,19 @@ export interface FusionMetadata {
   paletteMood?: string;
 }
 
+export type RagCollection =
+  | "drawing"
+  | "color_light"
+  | "action"
+  | "story"
+  | "literature"
+  | "series";
+
+export type RagOriginType =
+  | "internal_authored"
+  | "external_source"
+  | "series_bible";
+
 export interface KnowledgeWork {
   id: string;
   title: string;
@@ -371,6 +401,8 @@ export interface KnowledgeWork {
   licenseUrl: string;
   assetType: "text" | "metadata" | "image" | "reference" | "fusion";
   domain?: RagDomain;
+  collection?: RagCollection;
+  originType?: RagOriginType;
   rightsStatus: RightsStatus;
   permissions: {
     storeFull: boolean;
@@ -390,6 +422,19 @@ export interface KnowledgeWork {
   filePath?: string;
   /** Exact downloaded file byte size */
   byteSize?: number;
+  /** True when PDF appears image-only/scanned and requires manual OCR review before chunking or retrieval */
+  ocrNeedsReview?: boolean;
+  ocrReviewedAt?: string | null;
+  extractionMethod?: "utf8_text" | "pdf_text" | "pdf_ocr_pending" | "series_generated" | "manual";
+  /** Indexed chunk stats */
+  chunksCount?: number;
+  indexedModel?: string;
+  indexedAt?: string | null;
+  seriesContentHash?: string;
+  /** Separate legal review notes for original, translation, and illustrations */
+  originalRightsNote?: string;
+  translationRightsNote?: string;
+  illustrationRightsNote?: string;
   excerptOrNotes: string;
   imageDataUrl?: string | null;
   imageBytes?: number;

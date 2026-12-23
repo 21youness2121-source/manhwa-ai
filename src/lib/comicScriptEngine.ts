@@ -21,6 +21,7 @@ export interface ParsedScriptPanel {
   sceneIndex: number;
   panelNumber: number;
   title: string;
+  locationName?: string;
   shotType: string;
   cameraAngle: string;
   lighting: string;
@@ -88,7 +89,7 @@ function detectBubbleHint(rawHint: string): {
   if (h.includes("همس") || h.includes("whisper")) {
     return { kind: "speech", bubbleStyle: "whisper" };
   }
-  if (h.includes("فكرة") || h.includes("داخل") || h.includes("thought") || h.includes("think")) {
+  if (h.includes("فكرة") || h.includes("داخل") || h.includes("thought") || h.includes("think") || h.includes("مونولوج")) {
     return { kind: "thought" };
   }
   if (h.includes("تقني") || h.includes("نظام") || h.includes("رسالة") || h.includes("system")) {
@@ -101,6 +102,19 @@ function detectBubbleHint(rawHint: string): {
     return { kind: "narration" };
   }
   return { kind: "speech", bubbleStyle: "classic" };
+}
+
+function isRecognizedVoiceHint(rawHint: string): boolean {
+  const h = rawHint.toLowerCase().trim();
+  if (!h || h.length > 26) return false;
+  return /(صرخة|صراخ|همس|فكرة|داخلي|تقني|نظام|رسالة|داكن|تهديد|سرد|راو|مونولوج|whisper|shout|scream|thought|think|system|dark|menace|narration|v\.o)/i.test(h);
+}
+
+function cleanMonologueOrBracketText(rawText: string): string {
+  const t = rawText.trim();
+  const paren = t.match(/^\((.+)\)\s*[.،!؟؛]?$/);
+  if (paren?.[1]) return paren[1].trim();
+  return t;
 }
 
 function detectEffectTag(val: string): MangaEffectKind {
@@ -123,7 +137,7 @@ function detectGutterTag(val: string): NonNullable<StoryboardPanel["gutterAfter"
 
 /**
  * Parses a comic/manhwa script using the open-source MIT `fountain-js` parser
- * extended with Arabic webtoon directives (panels, shot/camera tags, SFX, narration, voice hints).
+ * extended with Arabic webtoon directives (panels, [اللوحة N], المكان, الوصف البصري, مونولوج, shot/camera tags, SFX, narration, voice hints).
  */
 export function parseComicScript(rawText: string): ParsedComicScript {
   const source = (rawText || "").replace(/\r\n/g, "\n");
@@ -171,23 +185,25 @@ export function parseComicScript(rawText: string): ParsedComicScript {
     }
 
     // Scene heading: # المشهد ... OR INT./EXT.
-    if (/^#\s+/.test(line) || /^(INT\.|EXT\.|INT\/EXT\.|مشهد\s*\d+)/i.test(line)) {
+    if (/^#\s+/.test(line) || /^(INT\.|EXT\.|INT\/EXT\.|مشهد\s*\d+|المشهد\s*\d+)/i.test(line)) {
       if (panels.length > 0 && /^#\s+/.test(line)) sceneIndex += 1;
       pendingSpeaker = "";
       pendingHint = "";
       continue;
     }
 
-    // Panel heading: ## لوحة ... OR === لوحة === OR PANEL N
+    // Panel heading: ## لوحة ... OR === لوحة === OR [اللوحة 1] OR اللوحة 1: OR PANEL N
     const panelMatch =
       line.match(/^##+\s*(.+)$/) ||
       line.match(/^===\s*(.+?)\s*===?$/) ||
-      line.match(/^(?:لوحة|PANEL)\s*\d+[:\-–\s]*(.*)$/i);
+      line.match(
+        /^(?:\*{0,2}\s*)?(?:\[)?\s*(?:ال)?(?:لوحة|PANEL)\s*(?:رقم\s*)?\d+(?:\s*[:\-–—]\s*(.+?))?\s*(?:\])?(?:\s*\*{0,2})[:：]?$/i,
+      );
     if (panelMatch) {
       current = {
         sceneIndex,
         panelNumber: panels.length + 1,
-        title: (panelMatch[1] || line).trim() || `لوحة ${panels.length + 1}`,
+        title: (panelMatch[1] || line.replace(/^\[|\]$/g, "")).trim() || `لوحة ${panels.length + 1}`,
         shotType: "لقطة متوسطة (MS)",
         cameraAngle: "مستوى العين",
         lighting: "إضاءة درامية متوازنة",
@@ -202,7 +218,7 @@ export function parseComicScript(rawText: string): ParsedComicScript {
       continue;
     }
 
-    // Bracket directives: [لقطة: ...] [كاميرا: ...] [إضاءة: ...] [مؤثر: ...] [فاصل: ...] [SFX: ...]
+    // Bracket directives: [لقطة: ...] [كاميرا: ...] [إضاءة: ...] [مؤثر: ...] [فاصل: ...] [SFX: ...] [المكان: ...]
     if (line.includes("[") && line.includes("]")) {
       const p = ensurePanel();
       let consumed = false;
@@ -216,13 +232,16 @@ export function parseComicScript(rawText: string): ParsedComicScript {
           if (key === "sfx" || key === "مؤثر صوتي" || key === "صوت") {
             p.bubbles.push({ kind: "sfx", speaker: "", text: val, palette: "amber" });
             consumed = true;
-          } else if (key === "لقطة" || key === "shot") {
+          } else if (key === "المكان" || key === "مكان" || key === "الموقع" || key === "location") {
+            p.locationName = val;
+            consumed = true;
+          } else if (key === "لقطة" || key === "اللقطة" || key === "shot") {
             p.shotType = val;
             consumed = true;
-          } else if (key === "كاميرا" || key === "angle" || key === "زاوية") {
+          } else if (key === "كاميرا" || key === "الكاميرا" || key === "angle" || key === "زاوية" || key === "الزاوية") {
             p.cameraAngle = val;
             consumed = true;
-          } else if (key === "إضاءة" || key === "اضاءة" || key === "light") {
+          } else if (key === "إضاءة" || key === "الإضاءة" || key === "اضاءة" || key === "light") {
             p.lighting = val;
             consumed = true;
           } else if (key === "مؤثر" || key === "effect" || key === "حركة") {
@@ -237,7 +256,7 @@ export function parseComicScript(rawText: string): ParsedComicScript {
       if (consumed) continue;
     }
 
-    // Narration line: > text  OR  الراوي: text
+    // Narration line: > text
     if (line.startsWith(">")) {
       const p = ensurePanel();
       const txt = line.replace(/^>+\s*/, "").trim();
@@ -255,37 +274,163 @@ export function parseComicScript(rawText: string): ParsedComicScript {
       continue;
     }
 
-    // Arabic / Fountain inline speaker line: `طارق: (همس) نص...` or `طارق: (همس)` or `طارق: نص...`
-    const colonDialogue = line.match(/^([^\s:،.][^:：]{0,24})[:：]\s*(?:\(([^)]+)\)\s*)?(.*)$/);
-    if (colonDialogue) {
-      const speaker = colonDialogue[1].trim();
-      const hint = (colonDialogue[2] || "").trim();
-      const text = (colonDialogue[3] || "").trim();
-      // Ignore scene tags like "ملاحظة" if clearly action
-      if (speaker === "مؤثر" || speaker === "SFX" || speaker === "sfx") {
-        ensurePanel().bubbles.push({ kind: "sfx", speaker: "", text, palette: "amber" });
+    // Arabic / Fountain inline colon line: check metadata keys BEFORE character dialogue
+    const colonMatch = line.match(/^([^\s:،.][^:：]{0,28})[:：]\s*(.*)$/);
+    if (colonMatch) {
+      const rawKey = colonMatch[1].replace(/^\*{1,2}|\*{1,2}$/g, "").trim();
+      const normKey = rawKey.toLowerCase();
+      const rawVal = (colonMatch[2] || "").trim();
+
+      // 1. Structured Location / Setting directive (NEVER treat as character speech)
+      if (/^(?:المكان|مكان|الموقع|موقع|بيئة المشهد|مكان الحدث|location|setting)$/i.test(normKey)) {
+        const p = ensurePanel();
+        const cleanedLoc = rawVal.replace(/[.،]+$/, "").trim();
+        if (cleanedLoc) {
+          p.locationName = cleanedLoc;
+          if (/ليل|منتصف الليل|غسق|فجر|ظلام/.test(cleanedLoc) && p.lighting === "إضاءة درامية متوازنة") {
+            p.lighting = cleanedLoc.includes("منتصف الليل") || cleanedLoc.includes("ليل")
+              ? "إضاءة ليلية باردة مع تباين ظلال"
+              : p.lighting;
+          }
+        }
         pendingSpeaker = "";
         pendingHint = "";
         continue;
       }
-      if (speaker === "الراوي" || speaker === "سرد" || speaker === "راوٍ" || speaker === "NARRATOR") {
-        ensurePanel().bubbles.push({ kind: "narration", speaker: "الراوي", text });
+
+      // 2. Structured Visual Action directive (NEVER treat as character speech)
+      if (/^(?:الوصف البصري|وصف بصري|الوصف|وصف المشهد|المشهد البصري|الحركة|الفعل|visual|action|description)$/i.test(normKey)) {
+        const p = ensurePanel();
+        if (rawVal) {
+          p.actionLines.push(rawVal);
+          if (/لقطة مقربة|قريبة جد|close[-_\s]?up/i.test(rawVal)) {
+            p.shotType = "لقطة قريبة (CU)";
+          } else if (/زاوية واسعة|لقطة واسعة|لقطة عريضة|wide/i.test(rawVal)) {
+            p.shotType = "لقطة واسعة (WS)";
+          }
+        }
         pendingSpeaker = "";
         pendingHint = "";
         continue;
       }
-      if (!text) {
-        pendingSpeaker = speaker;
-        pendingHint = hint;
+
+      // 3. Inline shot/camera/lighting/effect/gutter directives
+      if (/^(?:اللقطة|لقطة|حجم اللقطة|shot)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().shotType = rawVal;
+        pendingSpeaker = "";
+        pendingHint = "";
         continue;
       }
-      const mapped = detectBubbleHint(hint);
+      if (/^(?:الكاميرا|كاميرا|الزاوية|زاوية|angle|camera)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().cameraAngle = rawVal;
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+      if (/^(?:الإضاءة|إضاءة|الاضاءة|اضاءة|lighting)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().lighting = rawVal;
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+      if (/^(?:المؤثر|مؤثر|effect)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().mangaEffect = detectEffectTag(rawVal);
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+      if (/^(?:الفاصل|فاصل|gutter)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().gutterAfter = detectGutterTag(rawVal);
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+
+      // 4. SFX directive
+      if (/^(?:مؤثر صوتي|مؤثر\s*صوتي|صوت|sfx)$/i.test(normKey)) {
+        if (rawVal) ensurePanel().bubbles.push({ kind: "sfx", speaker: "", text: rawVal, palette: "amber" });
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+
+      // 5. Narration directive
+      if (/^(?:الراوي|سرد|راوي|راوٍ|تعليق|narrator|narration|caption)$/i.test(normKey)) {
+        if (rawVal) {
+          ensurePanel().bubbles.push({
+            kind: "narration",
+            speaker: "الراوي",
+            text: cleanMonologueOrBracketText(rawVal),
+          });
+        }
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+
+      // 6. Monologue / internal thought directive (e.g. `مونولوج: (السكون هنا يبعث على الريبة).`)
+      if (/^(?:مونولوج|مونولوج داخلي|تفكير|فكرة|خواطر|همس داخلي|monologue|thought|internal)$/i.test(normKey)) {
+        const thoughtText = cleanMonologueOrBracketText(rawVal);
+        if (thoughtText) {
+          ensurePanel().bubbles.push({
+            kind: "thought",
+            speaker: "",
+            text: thoughtText,
+          });
+        }
+        pendingSpeaker = "";
+        pendingHint = "";
+        continue;
+      }
+
+      // 7. Character dialogue (`طارق: (همس) نص...` or `طارق: (همس)` or `طارق: نص...`)
+      if (!rawVal) {
+        pendingSpeaker = rawKey;
+        pendingHint = "";
+        continue;
+      }
+
+      const hintSplit = rawVal.match(/^\(([^)]+)\)\s*(.*)$/);
+      if (hintSplit) {
+        const candidateHint = hintSplit[1].trim();
+        const remainder = (hintSplit[2] || "").trim();
+        if (!remainder && !isRecognizedVoiceHint(candidateHint)) {
+          // Whole line is parenthetical speech/thought like `طارق: (لن أسمح بمروره).`
+          ensurePanel().bubbles.push({
+            kind: "speech",
+            speaker: rawKey,
+            text: candidateHint,
+            bubbleStyle: "classic",
+          });
+          pendingSpeaker = "";
+          pendingHint = "";
+          continue;
+        }
+        if (!remainder && isRecognizedVoiceHint(candidateHint)) {
+          pendingSpeaker = rawKey;
+          pendingHint = candidateHint;
+          continue;
+        }
+        if (remainder && isRecognizedVoiceHint(candidateHint)) {
+          const mapped = detectBubbleHint(candidateHint);
+          ensurePanel().bubbles.push({
+            kind: mapped.kind,
+            speaker: rawKey,
+            text: remainder,
+            bubbleStyle: mapped.bubbleStyle,
+            palette: mapped.palette,
+          });
+          pendingSpeaker = "";
+          pendingHint = "";
+          continue;
+        }
+      }
+
       ensurePanel().bubbles.push({
-        kind: mapped.kind,
-        speaker,
-        text,
-        bubbleStyle: mapped.bubbleStyle,
-        palette: mapped.palette,
+        kind: "speech",
+        speaker: rawKey,
+        text: rawVal,
+        bubbleStyle: "classic",
       });
       pendingSpeaker = "";
       pendingHint = "";
@@ -298,7 +443,7 @@ export function parseComicScript(rawText: string): ParsedComicScript {
       ensurePanel().bubbles.push({
         kind: mapped.kind,
         speaker: pendingSpeaker,
-        text: line,
+        text: cleanMonologueOrBracketText(line),
         bubbleStyle: mapped.bubbleStyle,
         palette: mapped.palette,
       });
@@ -311,7 +456,6 @@ export function parseComicScript(rawText: string): ParsedComicScript {
     ensurePanel().actionLines.push(line);
   }
 
-  // Fallback: if user pasted pure prose without `## لوحة` markers, split by blank-line paragraphs into ~1–N panels cleanly
   const allBubbles = panels.flatMap((p) => p.bubbles);
   const dialogueCount = allBubbles.filter((b) => b.kind === "speech").length;
   const thoughtCount = allBubbles.filter((b) => b.kind === "thought").length;
@@ -339,6 +483,19 @@ export function parseComicScript(rawText: string): ParsedComicScript {
   };
 }
 
+function normalizeScriptLocKey(s: string): string {
+  return (s || "")
+    .replace(/[\u064B-\u065F\u0670]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
+    .replace(/\s*[-–—]\s*(?:ليل|منتصف الليل|صباح|نهار|غسق|مساء|فجر).*$/i, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 /**
  * Converts parsed Fountain-JS comic script panels into studio StoryboardPanel records
  * with balanced vertical-scroll manhwa bubble coordinates and automatic tail alternation.
@@ -351,7 +508,7 @@ export function scriptPanelsToStoryboard(
 ): StoryboardPanel[] {
   const now = Date.now();
   return parsedPanels.map((sp, idx) => {
-    const joinedText = `${sp.actionLines.join(" ")} ${sp.bubbles.map((b) => b.speaker).join(" ")}`;
+    const joinedText = `${sp.locationName || ""} ${sp.actionLines.join(" ")} ${sp.bubbles.map((b) => b.speaker).join(" ")}`;
     const matchedCharIds = characters
       .filter((c) => {
         const first = c.canonicalName.split(/\s+/)[0];
@@ -359,8 +516,20 @@ export function scriptPanelsToStoryboard(
       })
       .map((c) => c.id);
 
+    const spLocNorm = normalizeScriptLocKey(sp.locationName || "");
     const matchedEnv =
-      environments.find((e) => joinedText.includes(e.name)) || environments[0];
+      (spLocNorm
+        ? environments.find((e) => {
+            const envNorm = normalizeScriptLocKey(e.name);
+            return (
+              envNorm === spLocNorm ||
+              (envNorm.length >= 5 && spLocNorm.includes(envNorm)) ||
+              (spLocNorm.length >= 5 && envNorm.includes(spLocNorm))
+            );
+          })
+        : undefined) ||
+      environments.find((e) => joinedText.includes(e.name)) ||
+      environments[0];
 
     const bubbles: DialogueBubble[] = sp.bubbles.slice(0, 4).map((b, bi) => {
       const isRight = bi % 2 === 0;
@@ -400,7 +569,7 @@ export function scriptPanelsToStoryboard(
       characterIds: matchedCharIds,
       outfitNotes: "",
       exclusions: "text, speech bubbles, hangul, white border, watermark",
-      englishVisualPrompt: `Korean webtoon panel, ${sp.shotType}, ${sp.cameraAngle}, ${sp.lighting}. ${actionText}. No text, no speech bubbles.`,
+      englishVisualPrompt: `Korean webtoon panel, ${sp.shotType}, ${sp.cameraAngle}, ${sp.lighting}. ${sp.locationName ? `${sp.locationName}. ` : ""}${actionText}. No text, no speech bubbles.`,
       imageUrl: null,
       panelFormat: "vertical",
       gutterAfter: sp.gutterAfter,

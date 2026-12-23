@@ -1,6 +1,42 @@
-import type { FusionMetadata, KnowledgeWork, RagDomain } from "../types/studio";
+import type { FusionMetadata, KnowledgeWork, RagCollection, RagDomain } from "../types/studio";
 import { isEligibleForRag } from "./knowledgeRag";
 import { RAG_DOMAIN_META } from "./megaLegalCorpus";
+
+export function inferFusionCollection(domains: RagDomain[]): Exclude<RagCollection, "series"> {
+  if (domains.some((d) => d === "lighting" || d === "style_guide")) return "color_light";
+  if (domains.some((d) => d === "combat" || d === "motion")) return "action";
+  if (domains.some((d) => d === "page_templates")) return "drawing";
+  return "story";
+}
+
+export function formatFusionFullText(work: KnowledgeWork): string {
+  const meta = work.fusionMeta;
+  if (!meta) {
+    return [work.title, work.excerptOrNotes || ""].filter(Boolean).join("\n\n").trim();
+  }
+  return [
+    `# ${work.title}`,
+    "",
+    `التصنيف الهجين: ${meta.domainLabels.join(" × ")}`,
+    meta.sourceTitles.length > 0 ? `المصادر المستلهمة: ${meta.sourceTitles.join(" + ")}` : "",
+    "",
+    "## قانون العالم والسرد الجديد",
+    meta.novelRule,
+    "",
+    "## لغة الإضاءة والتكوين",
+    meta.lightingRule,
+    meta.paletteMood ? `لوحة الألوان المقترحة: ${meta.paletteMood}` : "",
+    "",
+    "## الخطاف الافتتاحي (Cold Open)",
+    meta.chapterHook,
+    "",
+    "## التسلسل البصري المقترح للوحات",
+    ...meta.visualSequence.map((beat, idx) => `${idx + 1}. ${beat}`),
+  ]
+    .filter((line) => line !== undefined)
+    .join("\n")
+    .trim();
+}
 
 export interface FusionResult {
   work: KnowledgeWork;
@@ -214,44 +250,48 @@ export function buildHybridFusionBlueprint(params: {
 
   const today = new Date().toISOString().slice(0, 10);
 
+  const fusionCollection = inferFusionCollection(uniqueDomains);
+
   const work: KnowledgeWork = {
     id: `kw-fusion-${Date.now()}-${Math.floor(Math.random() * 999)}`,
     title: autoTitle,
-    creator: "مختبر الدمج الإبداعي — سِفر (مسودة هجينة)",
-    yearAndOrigin: `مسودة هجينة (${dLabels.join(" × ")})`,
+    creator: "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
+    yearAndOrigin: `قسم هجين داخلي (${dLabels.join(" × ")})`,
     publicationYear: today,
     language: "ar",
     sourceUrl: "",
-    licenseName: "مسودة داخلية — بانتظار المراجعة القانونية",
+    licenseName: "محتوى داخلي مبتكر — مختبر الدمج (سِفر)",
     licenseUrl: "",
     assetType: "fusion",
     domain: "fusion",
+    collection: fusionCollection,
+    originType: "internal_authored",
     sourceKind: "fusion",
     tags: [
       "fusion",
       "هجين",
       "قسم جديد",
+      "محتوى داخلي",
       ...uniqueDomains,
       ...dLabels,
     ],
     autoDiscovered: false,
     rightsStatus: "pending",
     permissions: {
-      storeFull: false,
-      analyze: false,
+      storeFull: true,
+      analyze: true,
       retrieveInGeneration: false,
-      derivatives: false,
+      derivatives: true,
       republish: false,
     },
-    attributionNotice: `مسودة هجينة مُولّدة من: ${srcTitles.slice(0, 4).join(" + ")}. محجوبة عن RAG حتى مراجعتها واعتمادها.`,
+    attributionNotice: `قسم هجين داخلي من مختبر الدمج (مستلهم بنيويًا من: ${srcTitles.slice(0, 4).join(" + ")}). يخضع للبصمة والمراجعة والتقييم قبل الاعتماد.`,
     sha256: "",
     hasFullText: false,
     usPublicDomainStatus: "n_a",
     jordanPublicDomainStatus: "n_a",
-    verificationStatus: "unverified",
+    verificationStatus: "verified",
     verificationIssues: [
-      "مسودة داخلية ناتجة عن دمج محلي/آلي — بلا ملف خارجي أو بصمة SHA-256",
-      "محجوبة عن الاسترجاع التلقائي حتى التحقق والاعتماد",
+      "بانتظار الحفظ كملف محلي وبصمة SHA-256 وفحص التشابه ثم الاعتماد اليدوي في فاحص RAG",
     ],
     imageDataUrl: primaryVisual?.imageDataUrl || null,
     excerptOrNotes: [

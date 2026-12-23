@@ -728,11 +728,23 @@ export async function executeAutomationJob(
               type: "object",
               properties: {
                 name: { type: "string" },
+                compassLayout: { type: "string" },
                 landmarks: { type: "string" },
                 lightingDefault: { type: "string" },
+                spatialZones: {
+                  type: "object",
+                  properties: {
+                    foreground: { type: "string" },
+                    midground: { type: "string" },
+                    background: { type: "string" },
+                  },
+                  required: ["foreground", "midground", "background"],
+                },
+                movementPaths: { type: "string" },
+                elevationAndScale: { type: "string" },
                 englishDesc: { type: "string" },
               },
-              required: ["name", "landmarks", "lightingDefault", "englishDesc"],
+              required: ["name", "compassLayout", "landmarks", "spatialZones", "movementPaths", "lightingDefault", "englishDesc"],
             },
           },
           worldFacts: {

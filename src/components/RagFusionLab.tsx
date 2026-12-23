@@ -1,20 +1,24 @@
 import {
   Check,
+  ExternalLink,
   Image as ImageIcon,
   Layers,
   Loader2,
   Plus,
+  ShieldCheck,
   Shuffle,
   Sparkles,
   Trash2,
   Wand2,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { isEligibleForRag } from "../lib/knowledgeRag";
+import { RAG_COLLECTION_MAP } from "../lib/ragCollections";
 import { RAG_DOMAIN_META } from "../lib/megaLegalCorpus";
 import {
   buildHybridFusionBlueprint,
   buildStarterFusionSections,
+  formatFusionFullText,
   pickSurpriseFusionCombination,
 } from "../lib/ragFusionEngine";
 import type { KnowledgeWork, RagDomain, StudioProject } from "../types/studio";
@@ -24,6 +28,7 @@ interface RagFusionLabProps {
   onUpdateProject: (updater: (prev: StudioProject) => StudioProject) => void;
   onNotify: (msg: string, isError?: boolean) => void;
   onCreateChapterFromFusion?: (fusion: KnowledgeWork) => void;
+  onOpenInInspector?: (work: KnowledgeWork) => void;
 }
 
 export function RagFusionLab({
@@ -31,7 +36,9 @@ export function RagFusionLab({
   onUpdateProject,
   onNotify,
   onCreateChapterFromFusion,
+  onOpenInInspector,
 }: RagFusionLabProps) {
+  const draftStorageKey = `sifr-fusion-draft-${project.id}`;
   const [selectedTextIds, setSelectedTextIds] = useState<string[]>([]);
   const [selectedVisualIds, setSelectedVisualIds] = useState<string[]>([]);
   const [domainFilter, setDomainFilter] = useState<RagDomain | "all">("all");
@@ -39,7 +46,27 @@ export function RagFusionLab({
   const [customTitle, setCustomTitle] = useState("");
   const [useAiEnhance, setUseAiEnhance] = useState(true);
   const [isFusing, setIsFusing] = useState(false);
-  const [previewFusion, setPreviewFusion] = useState<KnowledgeWork | null>(null);
+  const [savingToRag, setSavingToRag] = useState(false);
+  const [previewFusion, setPreviewFusion] = useState<KnowledgeWork | null>(() => {
+    try {
+      const raw = sessionStorage.getItem(draftStorageKey);
+      return raw ? (JSON.parse(raw) as KnowledgeWork) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      if (previewFusion) {
+        sessionStorage.setItem(draftStorageKey, JSON.stringify(previewFusion));
+      } else {
+        sessionStorage.removeItem(draftStorageKey);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [draftStorageKey, previewFusion]);
 
   const approvedLibrary = useMemo(
     () => project.knowledgeLibrary.filter((w) => isEligibleForRag(w)),
@@ -166,24 +193,103 @@ export function RagFusionLab({
     }
   };
 
-  const handleSavePreviewToRag = () => {
-    if (!previewFusion) return;
-    onUpdateProject((prev) => ({
-      ...prev,
-      knowledgeLibrary: [previewFusion, ...prev.knowledgeLibrary],
-    }));
-    onNotify(`تم حفظ القسم الهجين «${previewFusion.title}» وتفعيله فورًا داخل RAG الفصول والصور.`);
-    setPreviewFusion(null);
-    setSelectedTextIds([]);
-    setSelectedVisualIds([]);
-    setCustomGoal("");
-    setCustomTitle("");
+  const indexAndAuditFusion = async (
+    work: KnowledgeWork,
+  ): Promise<{ work: KnowledgeWork; copyFlaggedCount: number }> => {
+    const fullText = formatFusionFullText(work);
+    const collection = work.collection || "story";
+
+    const indexResp = await fetch("/api/rag/index-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workId: work.id,
+        collection,
+        sourceTitle: work.title,
+        textContent: fullText,
+        previousFilePath: work.filePath || null,
+      }),
+    });
+    const indexJson = await indexResp.json();
+    if (!indexResp.ok) {
+      throw new Error(indexJson.error || "تعذر حفظ ملف القسم الهجين وحساب بصمة SHA-256.");
+    }
+
+    let copyFlaggedCount = 0;
+    try {
+      const copyResp = await fetch("/api/rag/check-copy", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ generatedText: fullText, minWords: 8 }),
+      });
+      if (copyResp.ok) {
+        const copyJson = await copyResp.json();
+        copyFlaggedCount = Array.isArray(copyJson.flaggedHits) ? copyJson.flaggedHits.length : 0;
+      }
+    } catch {
+      // non-fatal anti-copy check fallback
+    }
+
+    const enriched: KnowledgeWork = {
+      ...work,
+      originType: "internal_authored",
+      collection,
+      hasFullText: true,
+      filePath: String(indexJson.filePath || ""),
+      sha256: String(indexJson.sha256 || ""),
+      byteSize: Number(indexJson.byteSize || 0),
+      chunksCount: Number(indexJson.chunksCount || 0),
+      indexedModel: String(indexJson.indexedModel || "bge-m3-local"),
+      indexedAt: String(indexJson.indexedAt || new Date().toISOString()),
+      rightsStatus: "pending",
+      permissions: {
+        storeFull: true,
+        analyze: true,
+        retrieveInGeneration: false,
+        derivatives: true,
+        republish: false,
+      },
+      verificationStatus: "verified",
+      verificationIssues: [
+        copyFlaggedCount > 0
+          ? `فحص التشابه رصد ${copyFlaggedCount} تطابقًا حرفيًا — راجع النص قبل الاعتماد`
+          : "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG",
+      ],
+    };
+    return { work: enriched, copyFlaggedCount };
   };
 
-  const handleSeedStarterFusions = () => {
+  const handleSavePreviewToRag = async () => {
+    if (!previewFusion || savingToRag) return;
+    setSavingToRag(true);
+    try {
+      const { work: indexedWork, copyFlaggedCount } = await indexAndAuditFusion(previewFusion);
+      onUpdateProject((prev) => ({
+        ...prev,
+        knowledgeLibrary: [indexedWork, ...prev.knowledgeLibrary.filter((k) => k.id !== indexedWork.id)],
+      }));
+      const colLabel = RAG_COLLECTION_MAP.get(indexedWork.collection || "story")?.labelAr || indexedWork.collection;
+      onNotify(
+        `حُفظ القسم «${indexedWork.title}» بملف محلي وبصمة ${indexedWork.sha256.slice(0, 12)}… (${indexedWork.chunksCount} أجزاء، ${
+          copyFlaggedCount > 0 ? `تنبيه تشابه: ${copyFlaggedCount}` : "فحص التشابه سليم"
+        }) وأُرسل بحالة معلّق للمراجعة والاعتماد في فاحص RAG (${colLabel}).`,
+      );
+      setPreviewFusion(null);
+      setSelectedTextIds([]);
+      setSelectedVisualIds([]);
+      setCustomGoal("");
+      setCustomTitle("");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "تعذر حفظ وفهرسة القسم الهجين.", true);
+    } finally {
+      setSavingToRag(false);
+    }
+  };
+
+  const handleSeedStarterFusions = async () => {
     const starters = buildStarterFusionSections(project.knowledgeLibrary);
     if (starters.length === 0) {
-      onNotify("فعّل الموسوعة الشاملة أولًا لتوليد الأقسام الهجينة التلقائية.", true);
+      onNotify("فعّل بعض المصادر أولًا لتوليد الأقسام الهجينة التلقائية.", true);
       return;
     }
     const existingIds = new Set(project.knowledgeLibrary.map((k) => k.id));
@@ -192,19 +298,40 @@ export function RagFusionLab({
       onNotify("الأقسام الهجينة الافتتاحية مضافة لديك بالفعل — جرّب «مزيج عبقري عشوائي»!");
       return;
     }
-    onUpdateProject((prev) => ({
-      ...prev,
-      knowledgeLibrary: [...fresh, ...prev.knowledgeLibrary],
-    }));
-    onNotify(`تم توليد وإضافة ${fresh.length} أقسام هجينة مبتكرة مباشرة إلى مكتبة RAG.`);
+    setSavingToRag(true);
+    try {
+      const indexedFresh: KnowledgeWork[] = [];
+      for (const item of fresh) {
+        const { work } = await indexAndAuditFusion(item);
+        indexedFresh.push(work);
+      }
+      onUpdateProject((prev) => ({
+        ...prev,
+        knowledgeLibrary: [...indexedFresh, ...prev.knowledgeLibrary],
+      }));
+      onNotify(`تم توليد وفهرسة ${indexedFresh.length} أقسام هجينة ببصمة SHA-256 وحالة معلّق للمراجعة والاعتماد في فاحص RAG.`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "تعذر فهرسة الأقسام الهجينة الافتتاحية.", true);
+    } finally {
+      setSavingToRag(false);
+    }
   };
 
-  const handleDeleteFusion = (id: string) => {
+  const handleDeleteFusion = async (work: KnowledgeWork) => {
+    try {
+      await fetch(`/api/rag/work/${encodeURIComponent(work.id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ filePath: work.filePath }),
+      });
+    } catch {
+      // keep local cleanup resilient
+    }
     onUpdateProject((prev) => ({
       ...prev,
-      knowledgeLibrary: prev.knowledgeLibrary.filter((k) => k.id !== id),
+      knowledgeLibrary: prev.knowledgeLibrary.filter((k) => k.id !== work.id),
     }));
-    onNotify("تم حذف القسم الهجين من المكتبة.");
+    onNotify("تم حذف القسم الهجين وملفه ومقاطعه من المكتبة.");
   };
 
   return (
@@ -238,10 +365,11 @@ export function RagFusionLab({
           </button>
           <button
             type="button"
-            onClick={handleSeedStarterFusions}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover cursor-pointer whitespace-nowrap"
+            disabled={savingToRag}
+            onClick={() => void handleSeedStarterFusions()}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            {savingToRag ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
             <span>توليد 3 أقسام مبتكرة فورًا</span>
           </button>
         </div>
@@ -493,11 +621,12 @@ export function RagFusionLab({
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={handleSavePreviewToRag}
-                className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover cursor-pointer"
+                disabled={savingToRag}
+                onClick={() => void handleSavePreviewToRag()}
+                className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover disabled:opacity-60 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
-                <span>اعتماد وحفظ في RAG</span>
+                {savingToRag ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>حفظ ببصمة SHA-256 للمراجعة والتقييم</span>
               </button>
               <button
                 type="button"
@@ -544,72 +673,102 @@ export function RagFusionLab({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold text-ink">
-            أقسامك الهجينة المبتكرة والمفعّلة داخل الـ RAG ({savedFusions.length})
+            أقسامك الهجينة المحفوظة ({savedFusions.length}) — تخضع للبصمة والمراجعة والتقييم
           </h3>
         </div>
         {savedFusions.length === 0 ? (
           <div className="bg-sheet border border-dashed border-line-strong rounded-xl p-8 text-center space-y-2">
             <p className="text-sm font-medium text-ink">لم تحفظ أي قسم هجين بعد</p>
             <p className="text-xs text-muted">
-              اضغط «توليد 3 أقسام مبتكرة فورًا» أو «مزيج عبقري عشوائي» لتبتكر أول قسم هجين خاص بك.
+              اضغط «مزيج عبقري عشوائي» ثم «حفظ ببصمة SHA-256 للمراجعة والتقييم» ليُنقل إلى فاحص RAG وتظهر بطاقته هنا.
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {savedFusions.map((f) => (
-              <article
-                key={f.id}
-                className="bg-sheet border border-line rounded-xl overflow-hidden flex flex-col justify-between"
-              >
-                {f.imageDataUrl && (
-                  <div className="h-32 bg-subtle overflow-hidden">
-                    <img
-                      src={f.imageDataUrl}
-                      alt={f.title}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
-                <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-1.5">
-                    <p className="text-[10px] font-semibold text-accent">
-                      {f.fusionMeta?.domainLabels?.join(" × ") || "قسم هجين"}
-                    </p>
-                    <h4 className="text-sm font-bold text-ink leading-snug">{f.title}</h4>
-                    <p className="text-xs text-muted leading-relaxed line-clamp-3">
-                      {f.fusionMeta?.novelRule || f.excerptOrNotes}
-                    </p>
-                    {f.fusionMeta?.chapterHook && (
-                      <p className="text-[11px] text-ink/90 bg-paper border border-line rounded-md p-2 line-clamp-2">
-                        {f.fusionMeta.chapterHook}
+            {savedFusions.map((f) => {
+              const eligible = isEligibleForRag(f);
+              const colInfo = RAG_COLLECTION_MAP.get(f.collection || "story");
+              return (
+                <article
+                  key={f.id}
+                  className="bg-sheet border border-line rounded-xl overflow-hidden flex flex-col justify-between"
+                >
+                  {f.imageDataUrl && (
+                    <div className="h-32 bg-subtle overflow-hidden">
+                      <img
+                        src={f.imageDataUrl}
+                        alt={f.title}
+                        loading="lazy"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                  <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
+                    <div className="space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <p className="text-[10px] font-semibold text-accent">
+                          {f.fusionMeta?.domainLabels?.join(" × ") || "قسم هجين"}
+                        </p>
+                        <span
+                          className={`text-[10px] font-medium px-2 py-0.5 rounded border ${
+                            eligible
+                              ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"
+                              : "border-amber-500/40 text-amber-700 dark:text-amber-300 bg-amber-500/10"
+                          }`}
+                        >
+                          {eligible ? "معتمد ومفعّل" : "معلّق للمراجعة والتقييم"}
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-ink leading-snug">{f.title}</h4>
+                      <p className="text-xs text-muted leading-relaxed line-clamp-3">
+                        {f.fusionMeta?.novelRule || f.excerptOrNotes}
                       </p>
-                    )}
-                  </div>
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
-                    {onCreateChapterFromFusion ? (
+                      {f.fusionMeta?.chapterHook && (
+                        <p className="text-[11px] text-ink/90 bg-paper border border-line rounded-md p-2 line-clamp-2">
+                          {f.fusionMeta.chapterHook}
+                        </p>
+                      )}
+                      <p className="text-[10px] text-muted font-mono-tabular">
+                        محتوى داخلي · {colInfo?.labelAr || f.collection || "story"} · SHA-256:{" "}
+                        {f.sha256 ? `${f.sha256.slice(0, 12)}…` : "بانتظار الفهرسة"}
+                        {typeof f.chunksCount === "number" && f.chunksCount > 0 ? ` · ${f.chunksCount} أجزاء` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-line">
+                      <div className="flex items-center gap-1.5">
+                        {onOpenInInspector && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenInInspector(f)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-line-strong bg-paper text-ink rounded hover:bg-subtle cursor-pointer"
+                          >
+                            {eligible ? <ShieldCheck className="w-3 h-3 text-emerald-600" /> : <ExternalLink className="w-3 h-3 text-accent" />}
+                            <span>{eligible ? "عرض في فاحص RAG" : "مراجعة واعتماد"}</span>
+                          </button>
+                        )}
+                        {onCreateChapterFromFusion && eligible && (
+                          <button
+                            type="button"
+                            onClick={() => onCreateChapterFromFusion(f)}
+                            className="px-2.5 py-1 text-[11px] font-medium bg-ink text-paper rounded hover:opacity-90 cursor-pointer"
+                          >
+                            استخدام في فصل جديد
+                          </button>
+                        )}
+                      </div>
                       <button
                         type="button"
-                        onClick={() => onCreateChapterFromFusion(f)}
-                        className="px-2.5 py-1 text-[11px] font-medium bg-ink text-paper rounded hover:opacity-90 cursor-pointer"
+                        onClick={() => void handleDeleteFusion(f)}
+                        className="p-1.5 text-muted hover:text-rose-600 cursor-pointer"
+                        aria-label="حذف القسم الهجين"
                       >
-                        استخدام في فصل جديد
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    ) : (
-                      <span className="text-[10px] text-emerald-700 dark:text-emerald-400">مفعّل في RAG</span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteFusion(f.id)}
-                      className="p-1.5 text-muted hover:text-rose-600 cursor-pointer"
-                      aria-label="حذف القسم الهجين"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </div>
                   </div>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </div>

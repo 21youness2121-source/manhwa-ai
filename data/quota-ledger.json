@@ -2,12 +2,20 @@
   "resetDate": "2026-12-22",
   "providers": {
     "gemini-server": {
-      "usedToday": 11,
+      "usedToday": 12,
       "dailyLimit": 250,
-      "lastUsedAt": "2026-12-22T17:20:11.203Z",
+      "lastUsedAt": "2026-12-22T22:53:35.398Z",
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "gemini-helium"
+      "model": "gemini-3.5-flash-lite",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "groq-free": {
       "usedToday": 0,
@@ -15,7 +23,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "llama-3.3-70b-versatile"
+      "model": "llama-3.3-70b-versatile",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "openrouter-free": {
       "usedToday": 0,
@@ -23,7 +39,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "deepseek/deepseek-r1-0528:free"
+      "model": "deepseek/deepseek-r1-0528:free",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "cloudflare-text": {
       "usedToday": 0,
@@ -31,7 +55,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+      "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "openai-compatible": {
       "usedToday": 0,
@@ -39,7 +71,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "custom-model"
+      "model": "custom-model",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "anthropic": {
       "usedToday": 0,
@@ -47,7 +87,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "claude-sonnet-4-20250514"
+      "model": "claude-sonnet-4-20250514",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "ollama-local": {
       "usedToday": 0,
@@ -55,7 +103,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "qwen2.5:7b"
+      "model": "qwen2.5:7b",
+      "source": "unlimited",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "gemini-image": {
       "usedToday": 0,
@@ -63,7 +119,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "gemini-3.1-flash-lite-image"
+      "model": "gemini-3.1-flash-lite-image",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "cloudflare-ai": {
       "usedToday": 0,
@@ -71,7 +135,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "@cf/black-forest-labs/flux-2-klein-4b"
+      "model": "@cf/black-forest-labs/flux-2-klein-4b",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "pollinations-free": {
       "usedToday": 0,
@@ -79,7 +151,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "flux"
+      "model": "flux",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "comfyui": {
       "usedToday": 0,
@@ -87,7 +167,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "animagine-xl-4.0-opt.safetensors"
+      "model": "animagine-xl-4.0-opt.safetensors",
+      "source": "unlimited",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     },
     "custom-image": {
       "usedToday": 0,
@@ -95,7 +183,15 @@
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
-      "model": "custom-image"
+      "model": "custom-image",
+      "source": "estimated",
+      "liveLimitRequests": null,
+      "liveRemainingRequests": null,
+      "liveLimitTokens": null,
+      "liveRemainingTokens": null,
+      "liveBalanceText": null,
+      "liveResetAt": null,
+      "cooldownUntil": null
     }
   },
   "failoverEvents": []

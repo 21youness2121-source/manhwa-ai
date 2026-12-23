@@ -7,6 +7,12 @@ interface QuotaTotals {
   textLimit: number;
   imageRemaining: number;
   imageLimit: number;
+  textUsedToday?: number;
+  imageUsedToday?: number;
+  liveTextRemaining?: number;
+  liveTextLimit?: number;
+  liveImageRemaining?: number;
+  liveImageLimit?: number;
   readyTextProviders: number;
   readyImageProviders: number;
   exhaustedCount: number;
@@ -54,13 +60,13 @@ const BAR_COLOR: Record<ProviderQuotaEntry["status"], string> = {
 
 const SOURCE_LABEL_AR: Record<ProviderQuotaEntry["source"], string> = {
   live: "حيّ من المزود",
-  estimated: "تقديري محلي",
+  estimated: "عدّاد فعلي",
   unlimited: "بلا حد سحابي",
 };
 
 const SOURCE_COLOR: Record<ProviderQuotaEntry["source"], string> = {
   live: "text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 border-emerald-500/25",
-  estimated: "text-amber-700 dark:text-amber-400 bg-amber-500/10 border-amber-500/25",
+  estimated: "text-muted bg-subtle border-line-strong",
   unlimited: "text-sky-700 dark:text-sky-400 bg-sky-500/10 border-sky-500/25",
 };
 
@@ -76,12 +82,15 @@ function formatCooldownRemaining(iso: string | null | undefined): string | null 
 }
 
 function formatPrimaryMetric(entry: ProviderQuotaEntry): string {
-  if (entry.source === "unlimited") return "بلا حد";
+  if (entry.source === "unlimited") return `بلا حد · نُفّذ ${entry.usedToday}`;
   if (entry.liveBalanceText) return entry.liveBalanceText;
   if (entry.source === "live" && typeof entry.liveRemainingRequests === "number" && typeof entry.liveLimitRequests === "number") {
-    return `${entry.liveRemainingRequests} / ${entry.liveLimitRequests}`;
+    return `${entry.liveRemainingRequests} / ${entry.liveLimitRequests} حيّ`;
   }
-  return `~${entry.remaining} / ${entry.dailyLimit}`;
+  if (entry.customLimitSet) {
+    return `${entry.remaining} / ${entry.dailyLimit} (سقفك)`;
+  }
+  return `نُفّذ ${entry.usedToday} اليوم`;
 }
 
 export function QuotaPanel({
@@ -187,6 +196,9 @@ export function QuotaPanel({
   const { totals, entries, failoverEvents, resetDate } = snapshot;
   const liveCount = totals.liveProvidersCount ?? entries.filter((e) => e.configured && e.source === "live").length;
 
+  const textUsedToday = totals.textUsedToday ?? entries.filter((e) => e.configured && e.kind === "text").reduce((s, e) => s + e.usedToday, 0);
+  const imageUsedToday = totals.imageUsedToday ?? entries.filter((e) => e.configured && e.kind === "image").reduce((s, e) => s + e.usedToday, 0);
+
   // Compact horizontal bar for OverviewView
   if (compact) {
     const configuredText = entries.filter((e) => e.kind === "text" && e.configured);
@@ -195,7 +207,7 @@ export function QuotaPanel({
       <section className="bg-sheet border border-line rounded-xl p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-semibold text-ink">حالة الحصص والمزودين</span>
+            <span className="font-semibold text-ink">الاستهلاك الفعلي والحصص الحيّة</span>
             <span className="text-muted">·</span>
             <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-medium">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -203,7 +215,7 @@ export function QuotaPanel({
             </span>
             <span className="text-muted">·</span>
             <span className="text-[11px] text-muted">
-              {liveCount > 0 ? `${liveCount} مزود برصيد حيّ` : "أرقام تقديرية محلية ما لم يُرجع المزود ترويسة حية"}
+              {liveCount > 0 ? `${liveCount} مزود بقراءة حيّة` : "عدّاد تنفيذ فعلي (المزودات التي لا ترسل رصيدًا تُقاس بالاستخدام + 429)"}
             </span>
           </div>
           <div className="flex items-center gap-3 text-xs">
@@ -239,15 +251,15 @@ export function QuotaPanel({
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <div className="p-3 rounded-lg bg-paper border border-line">
-            <p className="text-[11px] text-muted">متبقي النص (تقديري/حيّ)</p>
-            <p dir="ltr" className="text-lg font-bold text-ink tabular-nums text-right mt-0.5">
-              {totals.textRemaining} <span className="text-xs font-normal text-muted">/ {totals.textLimit}</span>
+            <p className="text-[11px] text-muted">طلبات النص اليوم (فعلي)</p>
+            <p className="text-lg font-bold text-ink tabular-nums mt-0.5">
+              {textUsedToday} <span className="text-xs font-normal text-muted">طلب</span>
             </p>
           </div>
           <div className="p-3 rounded-lg bg-paper border border-line">
-            <p className="text-[11px] text-muted">متبقي الصور (تقديري/حيّ)</p>
-            <p dir="ltr" className="text-lg font-bold text-ink tabular-nums text-right mt-0.5">
-              {totals.imageRemaining} <span className="text-xs font-normal text-muted">/ {totals.imageLimit}</span>
+            <p className="text-[11px] text-muted">الصور المولّدة اليوم (فعلي)</p>
+            <p className="text-lg font-bold text-ink tabular-nums mt-0.5">
+              {imageUsedToday} <span className="text-xs font-normal text-muted">صورة</span>
             </p>
           </div>
           <div className="p-3 rounded-lg bg-paper border border-line">
@@ -257,9 +269,9 @@ export function QuotaPanel({
             </p>
           </div>
           <div className="p-3 rounded-lg bg-paper border border-line">
-            <p className="text-[11px] text-muted">تحويلات تلقائية مسجّلة</p>
-            <p dir="ltr" className="text-lg font-bold text-ink tabular-nums text-right mt-0.5">
-              {failoverEvents.length}
+            <p className="text-[11px] text-muted">قراءة حيّة · تحويلات</p>
+            <p className="text-lg font-bold text-ink tabular-nums mt-0.5">
+              {liveCount} حيّ · {failoverEvents.length} تحويل
               {totals.exhaustedCount > 0 && (
                 <span className="text-xs font-medium text-amber-700 dark:text-amber-400 mr-2">
                   ({totals.exhaustedCount} متوقف)
@@ -278,7 +290,7 @@ export function QuotaPanel({
                   {formatPrimaryMetric(e)}
                 </span>
                 <span className="text-[10px] text-muted">
-                  ({e.source === "live" ? "حيّ" : e.source === "unlimited" ? "محلي" : "تقديري"})
+                  ({e.source === "live" ? "حيّ" : e.source === "unlimited" ? "محلي" : e.customLimitSet ? "سقفك" : "فعلي"})
                 </span>
               </span>
             ))}
@@ -326,7 +338,9 @@ export function QuotaPanel({
                       <span
                         className={`text-[10px] font-medium px-1.5 py-0.5 rounded border ${SOURCE_COLOR[entry.source]}`}
                       >
-                        {SOURCE_LABEL_AR[entry.source]}
+                        {entry.source === "estimated" && entry.customLimitSet
+                          ? "سقف مخصص"
+                          : SOURCE_LABEL_AR[entry.source]}
                       </span>
                       {entry.kind === "image" && (
                         <span
@@ -356,14 +370,14 @@ export function QuotaPanel({
                           value={limitDraft}
                           onChange={(e) => setLimitDraft(e.target.value)}
                           className="w-20 px-2 py-1 text-xs font-mono bg-sheet border border-line-strong rounded text-ink"
-                          aria-label={`السقف التقديري لـ ${entry.labelAr}`}
+                          aria-label={`السقف اليومي الاختياري لـ ${entry.labelAr}`}
                         />
                         <button
                           type="button"
                           disabled={savingId === entry.providerId}
                           onClick={() => void handleSaveLimit(entry.providerId, entry.labelAr)}
                           className="p-1 text-emerald-700 dark:text-emerald-400 hover:bg-subtle rounded cursor-pointer"
-                          title="حفظ السقف التقديري"
+                          title="حفظ السقف الشخصي"
                         >
                           <Check className="w-3.5 h-3.5" />
                         </button>
@@ -383,7 +397,7 @@ export function QuotaPanel({
                             ? "رقم مقروء مباشرة من المزود"
                             : entry.source === "unlimited"
                               ? "بلا حد سحابي"
-                              : "رقم تقديري محلي — انقر لتعديل السقف"
+                              : "عدّاد تنفيذ فعلي — انقر لضبط سقف يومي شخصي اختياري"
                         }
                       >
                         {formatPrimaryMetric(entry)}
@@ -402,7 +416,7 @@ export function QuotaPanel({
                   </div>
                 </div>
 
-                {entry.source !== "unlimited" && (
+                {(entry.source === "live" || entry.customLimitSet) && entry.source !== "unlimited" && (
                   <div className="w-full h-1.5 bg-subtle rounded-full overflow-hidden">
                     <div
                       className={`h-full transition-all duration-300 ${BAR_COLOR[entry.status]}`}
@@ -454,11 +468,9 @@ export function QuotaPanel({
     <section className="bg-sheet border border-line rounded-xl p-5 space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
         <div className="space-y-1">
-          <h2 className="text-base font-bold text-ink">حصص النماذج والتحويل التلقائي (Failover)</h2>
+          <h2 className="text-base font-bold text-ink">حصص النماذج والعدّاد الفعلي والتحويل التلقائي (Failover)</h2>
           <p className="text-xs text-muted leading-relaxed">
-            الأرقام الموسومة بـ <span className="text-emerald-700 dark:text-emerald-400 font-medium">«حيّ من المزود»</span> مقروءة مباشرة من ترويسات أو API المزود، أما غير ذلك فهو{" "}
-            <span className="text-amber-700 dark:text-amber-400 font-medium">«تقديري محلي»</span> ولا يعطّل المزود تلقائياً ما لم يُرجع خطأ{" "}
-            <span dir="ltr" className="font-mono text-ink">429/402</span> حقيقي. عند تفعيل قفل المراجع، لا يُحوَّل الرسم لمزود نصّي يفقد صور الشخصيات.
+            يعرض الاستوديو الأرصدة <span className="text-emerald-700 dark:text-emerald-400 font-medium">«حيّ من المزود»</span> للمزودات التي توفّر ترويسات أو API قراءة الرصيد (OpenRouter، Groq، Anthropic، وCloudflare عند توفّر Analytics Read)، بينما يعرض للمزودات التي لا تكشف الرصيد (مثل Gemini) <strong className="text-ink">عدد الطلبات والصور المنفّذة فعليًا اليوم</strong> ويرصد <span dir="ltr" className="font-mono text-ink">429/402</span> الحقيقي للتحويل التلقائي دون أرقام وهمية.
           </p>
         </div>
 
@@ -495,16 +507,26 @@ export function QuotaPanel({
       {/* Summary metrics strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-lg bg-paper border border-line">
-          <p className="text-[11px] text-muted">المتبقي للنماذج النصية</p>
-          <p dir="ltr" className="text-xl font-bold text-ink tabular-nums text-right mt-0.5">
-            {totals.textRemaining} <span className="text-xs font-normal text-muted">/ {totals.textLimit}</span>
+          <p className="text-[11px] text-muted">طلبات النص المنفّذة اليوم</p>
+          <p className="text-xl font-bold text-ink tabular-nums mt-0.5">
+            {textUsedToday} <span className="text-xs font-normal text-muted">طلب فعلي</span>
           </p>
+          {(totals.liveTextLimit || 0) > 0 && (
+            <p className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+              متبقٍ حيّ: {totals.liveTextRemaining} / {totals.liveTextLimit}
+            </p>
+          )}
         </div>
         <div className="p-3.5 rounded-lg bg-paper border border-line">
-          <p className="text-[11px] text-muted">المتبقي لتوليد الصور</p>
-          <p dir="ltr" className="text-xl font-bold text-ink tabular-nums text-right mt-0.5">
-            {totals.imageRemaining} <span className="text-xs font-normal text-muted">/ {totals.imageLimit}</span>
+          <p className="text-[11px] text-muted">الصور المولّدة اليوم</p>
+          <p className="text-xl font-bold text-ink tabular-nums mt-0.5">
+            {imageUsedToday} <span className="text-xs font-normal text-muted">صورة فعلية</span>
           </p>
+          {(totals.liveImageLimit || 0) > 0 && (
+            <p className="text-[10px] text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+              متبقٍ حيّ: {totals.liveImageRemaining} / {totals.liveImageLimit}
+            </p>
+          )}
         </div>
         <div className="p-3.5 rounded-lg bg-paper border border-line">
           <p className="text-[11px] text-muted">البدائل الجاهزة للتحويل</p>

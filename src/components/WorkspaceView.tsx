@@ -2813,8 +2813,8 @@ export function WorkspaceView({
                         </span>
                         <span className="text-muted tabular-nums">
                           {parsedScript.stats.panelCount} لوحات · {parsedScript.stats.dialogueCount} حوار ·{" "}
-                          {parsedScript.stats.narrationCount} سرد · {parsedScript.stats.sfxCount} مؤثر صوتي ·{" "}
-                          متوسط {parsedScript.stats.avgWordsPerBubble} كلمة/فقاعة
+                          {parsedScript.stats.thoughtCount} مونولوج · {parsedScript.stats.narrationCount} سرد ·{" "}
+                          {parsedScript.stats.sfxCount} مؤثر صوتي · متوسط {parsedScript.stats.avgWordsPerBubble} كلمة/فقاعة
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">

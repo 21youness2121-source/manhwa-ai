@@ -4,6 +4,7 @@ import type {
   BibleSubTab,
   CharacterEntityType,
   CharacterEntry,
+  CharacterGender,
   EnvironmentEntry,
   FactStatus,
   ModelRun,
@@ -11,12 +12,19 @@ import type {
   StudioProject,
   WorldFact,
 } from "../types/studio";
-import { detectSimilarCharacters } from "../lib/bibleContext";
+import {
+  detectSimilarCharacters,
+  detectSimilarOutfits,
+  repairProjectCharactersAndOutfits,
+} from "../lib/bibleContext";
 import {
   buildBibleSyncRunLog,
   countUnsyncedScriptEntities,
   defaultExclusionsForEntityType,
+  defaultOutfitForCharacter,
   defaultVisualForEntityType,
+  enrichEnvironmentDetailsLocally,
+  inferCharacterGender,
   inferEntityType,
   mergeExtractedBible,
   syncProjectBible,
@@ -63,6 +71,7 @@ export function BibleView({
   const [removingBgId, setRemovingBgId] = useState<string | null>(null);
   const [charRoleFilter, setCharRoleFilter] = useState<"all" | "main" | "supporting" | "creature">("all");
   const [generatingEnvId, setGeneratingEnvId] = useState<string | null>(null);
+  const [enrichingEnvId, setEnrichingEnvId] = useState<string | null>(null);
   const [zoomSheet, setZoomSheet] = useState<{ url: string; title: string } | null>(null);
 
   // Story fact form
@@ -73,6 +82,7 @@ export function BibleView({
   // Character form
   const [newCharName, setNewCharName] = useState("");
   const [newCharRole, setNewCharRole] = useState("شخصية رئيسية");
+  const [newCharGender, setNewCharGender] = useState<CharacterGender>("male");
 
   // Outfit form
   const [newOutfitLabel, setNewOutfitLabel] = useState("");
@@ -242,24 +252,28 @@ export function BibleView({
     const role = newCharRole.trim() || "شخصية رئيسية";
     onUpdateProject((prev) => {
       const et = inferEntityType(name, role);
+      const resolvedGender = et === "human" ? newCharGender : undefined;
       const generatedVisual = defaultVisualForEntityType(
         prev,
         et,
         name,
         role,
         prev.characters.length,
+        resolvedGender,
       );
       const item: CharacterEntry = {
         id: `char-${Date.now()}`,
         canonicalName: name,
         aliases: [],
+        entityType: et,
+        gender: resolvedGender,
         role,
         externalGoal: "",
         internalNeed: "",
         flaw: "",
         voiceNotes: "",
         visualFixed: generatedVisual,
-        exclusions: [],
+        exclusions: defaultExclusionsForEntityType(et),
         portraitUrl: null,
         referenceApproved: false,
         referenceVersion: "ref-v1.0",
@@ -268,15 +282,19 @@ export function BibleView({
         currentItems: "",
         lockedFields: ["canonicalName"],
       };
+      const starterOutfit = defaultOutfitForCharacter(prev, item, 1, undefined, prev.outfits);
+      item.primaryGarment = starterOutfit.garmentCategory;
+      item.primaryColorHex = starterOutfit.primaryColorHex;
       return {
         ...prev,
         characters: [...prev.characters, item],
+        outfits: [...prev.outfits, starterOutfit],
         updatedAt: new Date().toISOString().slice(0, 10),
       };
     });
     setNewCharName("");
     setNewCharRole("");
-    onNotify(`أُضيفت الشخصية الجديدة مع مواصفات بصرية مميزة إلى الموسوعة.`);
+    onNotify(`أُضيفت الشخصية الجديدة مع جنس واضح وزي ولون فريدين داخل الموسوعة.`);
   };
 
   const handleAddOutfit = (e: React.FormEvent) => {
@@ -306,25 +324,90 @@ export function BibleView({
   const handleAddEnv = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newEnvName.trim()) return;
-    const item: EnvironmentEntry = {
+    const baseItem: EnvironmentEntry = {
       id: `env-${Date.now()}`,
       name: newEnvName.trim(),
       versionTag: "env-v1.0",
-      compassLayout: "حدد المعالم في الجهات الأربع",
-      landmarks: newEnvLandmarks.trim() || "معالم رئيسية قيد الوصف",
-      lightingDefault: "إضاءة متوسطة طبيعية",
+      compassLayout: "",
+      landmarks: newEnvLandmarks.trim() || "",
+      lightingDefault: "إضاءة متوسطة متباينة",
       weatherAndTime: "نهار معتدل",
-      materialsAndPalette: "حدد الألوان والخامات",
+      materialsAndPalette: project.styleProfile.colorPaletteDesc || "حدد الألوان والخامات",
       stateChanges: "لا تغييرات بعد",
+      sheetMode: "multi-angle-sheet",
       referenceUrl: null,
     };
+    const enrichedItem = enrichEnvironmentDetailsLocally(baseItem, project);
     onUpdateProject((prev) => ({
       ...prev,
-      environments: [...prev.environments, item],
+      environments: [...prev.environments, enrichedItem],
     }));
     setNewEnvName("");
     setNewEnvLandmarks("");
-    onNotify("أُضيف موقع جديد إلى موسوعة البيئات.");
+    onNotify("أُضيف موقع جديد بتفاصيله المكانية وطبقات العمق إلى موسوعة البيئات.");
+  };
+
+  const handleEnrichEnvironments = async (targets: EnvironmentEntry[], busyKey: string) => {
+    if (targets.length === 0 || enrichingEnvId !== null) return;
+    setEnrichingEnvId(busyKey);
+    try {
+      const chaptersContext = project.chapters.slice(0, 8).map((ch) => ({
+        number: ch.number,
+        title: ch.title,
+        scenes: (ch.plan?.scenes || []).map((s) => ({
+          locationName: s.locationName,
+          timeOfDay: s.timeOfDay,
+          conflict: s.conflict,
+        })),
+      }));
+
+      let enrichedList: EnvironmentEntry[] = [];
+      let usedAi = false;
+
+      try {
+        const res = await fetch("/api/environments/enrich", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            environments: targets,
+            projectTitle: project.title,
+            discovery: project.discovery,
+            styleProfile: project.styleProfile,
+            chaptersContext,
+            providerId: project.selectedTextProviderId || "gemini-server",
+            modelOverride: project.selectedTextModel || undefined,
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json.environments)) {
+            enrichedList = json.environments as EnvironmentEntry[];
+            usedAi = json.mode === "ai";
+          }
+        }
+      } catch {
+        // Fallback locally below
+      }
+
+      if (enrichedList.length === 0) {
+        enrichedList = targets.map((t) => enrichEnvironmentDetailsLocally(t, project));
+      }
+
+      const byId = new Map(enrichedList.map((e) => [e.id, e]));
+      onUpdateProject((prev) => ({
+        ...prev,
+        environments: prev.environments.map((existing) => byId.get(existing.id) || existing),
+        updatedAt: new Date().toISOString().slice(0, 10),
+      }));
+
+      onNotify(
+        targets.length === 1
+          ? `تم إثراء التخطيط المكاني لموقع «${targets[0].name}» ${usedAi ? "بالذكاء الاصطناعي" : "محليًا"}.`
+          : `تم إثراء ${enrichedList.length} مواقع بالطبقات المكانية ومسارات الحركة ${usedAi ? "بالذكاء الاصطناعي" : "محليًا"}.`,
+      );
+    } finally {
+      setEnrichingEnvId(null);
+    }
   };
 
   const handleUploadCharacterImage = (charId: string, file: File) => {
@@ -1122,6 +1205,18 @@ export function BibleView({
                 />
               </div>
             </div>
+            <div className="min-w-[110px]">
+              <label className="block text-xs font-medium text-muted mb-1">الجنس</label>
+              <select
+                aria-label="جنس الشخصية"
+                value={newCharGender}
+                onChange={(e) => setNewCharGender(e.target.value as CharacterGender)}
+                className="w-full px-2.5 py-2 text-xs bg-paper border border-line rounded-md text-ink"
+              >
+                <option value="male">ذكر</option>
+                <option value="female">أنثى</option>
+              </select>
+            </div>
             <button
               type="submit"
               className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover cursor-pointer whitespace-nowrap"
@@ -1154,21 +1249,56 @@ export function BibleView({
             الشخصيات الثانوية أو المهمّشة <strong className="text-ink">ذات الاسم أو الحوار المتكرر</strong> (حارس بوابة مسمّى، تاجر معلومات، منافس فرعي) توضع هنا بفئة <strong className="text-accent">«ثانوية ومهمّشة»</strong> لحفظ ملامحها وأزيائها. أما <strong className="text-ink">المارة والحشود بدون اسم</strong> (رواد سوق، جنود دورية، زبائن حانة، باحثون عابرون) فتُضبط في تبويب <strong className="text-ink">«المواقع والبيئات»</strong> لترتبط بالمكان بدون استنساخ أو هدر أوراق شخصيات.
           </div>
 
-          {/* Same-Face Similarity Warning Banner */}
+          {/* Same-Face & Similar-Outfit Warning Banners */}
           {(() => {
             const sameFaceWarnings = detectSimilarCharacters(project.characters);
-            if (sameFaceWarnings.length === 0) return null;
+            const similarOutfitWarnings = detectSimilarOutfits(project.characters, project.outfits, 1);
+            if (sameFaceWarnings.length === 0 && similarOutfitWarnings.length === 0) return null;
             return (
-              <div className="bg-amber-50/70 dark:bg-amber-950/25 border border-amber-400/50 rounded-xl px-4 py-3 space-y-1.5 text-xs">
-                <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>تنبيه تشابه ملامح الشخصيات (Same-Face):</span>
-                </div>
-                {sameFaceWarnings.map((w) => (
-                  <p key={`${w.charAId}-${w.charBId}`} className="text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
-                    <strong>{w.charAName}</strong> و<strong>{w.charBName}</strong> تشتركان في ({w.sharedTraits.join("، ")}). {w.suggestionAr}
-                  </p>
-                ))}
+              <div className="space-y-2.5">
+                {sameFaceWarnings.length > 0 && (
+                  <div className="bg-amber-50/70 dark:bg-amber-950/25 border border-amber-400/50 rounded-xl px-4 py-3 space-y-1.5 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-4 h-4 shrink-0" />
+                      <span>تنبيه تشابه ملامح الشخصيات (Same-Face):</span>
+                    </div>
+                    {sameFaceWarnings.map((w) => (
+                      <p key={`${w.charAId}-${w.charBId}`} className="text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                        <strong>{w.charAName}</strong> و<strong>{w.charBName}</strong> تشتركان في ({w.sharedTraits.join("، ")}). {w.suggestionAr}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {similarOutfitWarnings.length > 0 && (
+                  <div className="bg-amber-50/70 dark:bg-amber-950/25 border border-amber-500/50 rounded-xl px-4 py-3 space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                        <AlertTriangle className="w-4 h-4 shrink-0" />
+                        <span>تنبيه تشابه ملابس الشخصيات ({similarOutfitWarnings.length}):</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          let summary = "";
+                          onUpdateProject((prev) => {
+                            const rep = repairProjectCharactersAndOutfits(prev);
+                            summary = `تم تصحيح الجنس لـ ${rep.gendersAssigned} شخصية، تعديل البنية لـ ${rep.buildsAdjusted}، تنويع الألوان لـ ${rep.palettesDiversified}، حذف ${rep.duplicateOutfitsRemoved} زيًا مكررًا، وتنويع ${rep.outfitsDiversified} زيًا.`;
+                            return rep.project;
+                          });
+                          onNotify(summary || "تم فحص وتصحيح الشخصيات والأزياء.");
+                        }}
+                        className="px-3 py-1 rounded-md bg-accent text-white dark:text-slate-950 font-medium cursor-pointer"
+                      >
+                        تنويع الملابس وتصحيح الجنس تلقائيًا
+                      </button>
+                    </div>
+                    {similarOutfitWarnings.map((w) => (
+                      <p key={`out-${w.charAId}-${w.charBId}`} className="text-amber-900/90 dark:text-amber-200/90 leading-relaxed">
+                        <strong>{w.charAName}</strong> و<strong>{w.charBName}</strong>: {w.sharedTraits.join("، ")}. {w.suggestionAr}
+                      </p>
+                    ))}
+                  </div>
+                )}
               </div>
             );
           })()}
@@ -1317,13 +1447,56 @@ export function BibleView({
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <h2 className="font-display text-2xl font-bold text-ink">{ch.canonicalName}</h2>
-                          <p className="text-xs text-muted mt-0.5">
+                          <p className="text-xs text-muted mt-0.5 flex flex-wrap items-center gap-1.5">
                             <span>{ch.role}</span>
-                            <span aria-hidden="true" className="mx-1.5">·</span>
+                            <span aria-hidden="true">·</span>
                             <span className={activeEntityType !== "human" ? "text-accent font-medium" : ""}>
                               {entityLabelAr}
                             </span>
-                            <span aria-hidden="true" className="mx-1.5">·</span>
+                            {activeEntityType === "human" && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <select
+                                  aria-label={`تغيير جنس ${ch.canonicalName}`}
+                                  value={inferCharacterGender(ch.canonicalName, ch.role, ch.gender)}
+                                  onChange={(e) => {
+                                    const nextGender = e.target.value as CharacterGender;
+                                    onUpdateProject((prev) => ({
+                                      ...prev,
+                                      characters: prev.characters.map((c, cIdx) => {
+                                        if (c.id !== ch.id) return c;
+                                        const adjusted = defaultVisualForEntityType(prev, "human", c.canonicalName, c.role, cIdx, nextGender);
+                                        return {
+                                          ...c,
+                                          gender: nextGender,
+                                          visualFixed: {
+                                            ...c.visualFixed,
+                                            ageLook: adjusted.ageLook,
+                                            build: adjusted.build,
+                                          },
+                                        };
+                                      }),
+                                    }));
+                                    onNotify(`تم ضبط جنس «${ch.canonicalName}» إلى ${nextGender === "female" ? "أنثى" : "ذكر"} وتحديث البنية التشريحية.`);
+                                  }}
+                                  className="px-1.5 py-0.5 text-[11px] bg-paper border border-line rounded text-ink cursor-pointer"
+                                >
+                                  <option value="male">ذكر</option>
+                                  <option value="female">أنثى</option>
+                                </select>
+                              </>
+                            )}
+                            {ch.primaryColorHex && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span
+                                  className="inline-block w-2.5 h-2.5 rounded-full border border-white/25"
+                                  style={{ backgroundColor: ch.primaryColorHex }}
+                                  title={`اللون المهيمن: ${ch.primaryColorHex}`}
+                                />
+                              </>
+                            )}
+                            <span aria-hidden="true">·</span>
                             <span className="font-mono-tabular">{ch.referenceVersion}</span>
                           </p>
                         </div>
@@ -1885,9 +2058,26 @@ export function BibleView({
       {/* 4. ENVIRONMENT BIBLE */}
       {subTab === "environments" && (
         <div className="space-y-6">
-          <div className="bg-sheet border border-accent/35 rounded-xl px-4 py-3 text-xs text-muted leading-relaxed">
-            <strong className="text-ink">المرجع الهندسي وحشود المكان الافتراضية:</strong>{" "}
-            صورة الموقع المرجعية تُولَّد <strong className="text-ink">خالية من البشر</strong> لتبقى خلفية معمارية ثابتة، بينما يحدد حقل <strong className="text-accent">«حشود ومارة المكان الافتراضية»</strong> أدناه نوع المارة والحشود الهامشية (بدون اسم) التي تظهر في لوحات هذا المكان تلقائيًا ما لم تغيّرها في لوحة محددة.
+          <div className="bg-sheet border border-line rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-muted leading-relaxed max-w-3xl">
+              <strong className="text-ink">التخطيط المكاني والمراجع الهندسية:</strong>{" "}
+              تُبنى المواقع بثلاث طبقات عمق (مقدمة · وسط · خلفية) مع الجهات ومسارات الحركة لتثبيت الزوايا عند تغيير الكاميرا، وتُولَّد ورقة الموقع المرجعية <strong className="text-ink">خالية من البشر</strong>.
+            </p>
+            {project.environments.length > 0 && (
+              <button
+                type="button"
+                disabled={enrichingEnvId !== null}
+                onClick={() => void handleEnrichEnvironments(project.environments, "all")}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {enrichingEnvId === "all" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>إثراء جميع المواقع الحالية ({project.environments.length})</span>
+              </button>
+            )}
           </div>
 
           <form
@@ -2013,6 +2203,122 @@ export function BibleView({
                         className="w-full mt-0.5 px-2.5 py-1.5 font-mono-tabular bg-paper border border-line rounded text-ink"
                       />
                     </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 border-t border-line">
+                      <label className="block">
+                        <span className="text-muted">المقدمة القريبة (Foreground)</span>
+                        <input
+                          type="text"
+                          value={env.spatialZones?.foreground || ""}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id
+                                  ? {
+                                      ...x,
+                                      spatialZones: {
+                                        foreground: e.target.value,
+                                        midground: x.spatialZones?.midground || "",
+                                        background: x.spatialZones?.background || "",
+                                      },
+                                    }
+                                  : x,
+                              ),
+                            }))
+                          }
+                          placeholder="أرضية، حافة قريبة..."
+                          className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-muted">الوسط والبؤرة (Midground)</span>
+                        <input
+                          type="text"
+                          value={env.spatialZones?.midground || ""}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id
+                                  ? {
+                                      ...x,
+                                      spatialZones: {
+                                        foreground: x.spatialZones?.foreground || "",
+                                        midground: e.target.value,
+                                        background: x.spatialZones?.background || "",
+                                      },
+                                    }
+                                  : x,
+                              ),
+                            }))
+                          }
+                          placeholder="منطقة المواجهة والأعمدة..."
+                          className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-muted">الخلفية والأفق (Background)</span>
+                        <input
+                          type="text"
+                          value={env.spatialZones?.background || ""}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id
+                                  ? {
+                                      ...x,
+                                      spatialZones: {
+                                        foreground: x.spatialZones?.foreground || "",
+                                        midground: x.spatialZones?.midground || "",
+                                        background: e.target.value,
+                                      },
+                                    }
+                                  : x,
+                              ),
+                            }))
+                          }
+                          placeholder="المخارج البعيدة، السماء..."
+                          className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-muted">مسارات الحركة والمداخل (Movement Paths)</span>
+                        <input
+                          type="text"
+                          value={env.movementPaths || ""}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id ? { ...x, movementPaths: e.target.value } : x,
+                              ),
+                            }))
+                          }
+                          placeholder="الممر الرئيسي، المخرج الجانبي، السلالم..."
+                          className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="text-muted">الارتفاع والمقياس (Elevation & Scale)</span>
+                        <input
+                          type="text"
+                          value={env.elevationAndScale || ""}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id ? { ...x, elevationAndScale: e.target.value } : x,
+                              ),
+                            }))
+                          }
+                          placeholder="ارتفاع السقف، شرفات، انحدار..."
+                          className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
+                        />
+                      </label>
+                    </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <label className="block">
                         <span className="text-muted">الإضاءة الافتراضية</span>
@@ -2047,31 +2353,56 @@ export function BibleView({
                         />
                       </label>
                     </div>
-                    <label className="block">
-                      <span className="text-muted">حشود ومارة المكان الافتراضية (شخصيات هامشية بدون اسم)</span>
-                      <select
-                        value={env.defaultExtras || "none"}
-                        onChange={(e) =>
-                          onUpdateProject((prev) => ({
-                            ...prev,
-                            environments: prev.environments.map((x) =>
-                              x.id === env.id
-                                ? { ...x, defaultExtras: e.target.value as EnvironmentEntry["defaultExtras"] }
-                                : x,
-                            ),
-                          }))
-                        }
-                        className="w-full mt-0.5 px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
-                      >
-                        <option value="none">مكان خالٍ / منعزل (بدون مارة أو حشود)</option>
-                        <option value="silhouetted-pedestrians">مارة وعابرون مظللون في الشارع (بدون ملامح مستنسخة)</option>
-                        <option value="busy-street-market">سوق نشط وباعة ومتسوقون في الخلفية</option>
-                        <option value="patrolling-guards">دوريات حراس بالدروع على المحيط</option>
-                        <option value="tavern-guild-patrons">رواد حانة أو نقابة جالسون في الظلال</option>
-                        <option value="scholars-alchemists">مساعدو أبحاث وباحثون بين الأجهزة</option>
-                        <option value="distant-battle-troops">تشكيلات جنود ورايات بعيدة في الأفق</option>
-                      </select>
-                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <label className="block">
+                        <span className="text-muted">حشود ومارة المكان الافتراضية</span>
+                        <select
+                          value={env.defaultExtras || "none"}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id
+                                  ? { ...x, defaultExtras: e.target.value as EnvironmentEntry["defaultExtras"] }
+                                  : x,
+                              ),
+                            }))
+                          }
+                          className="w-full mt-0.5 px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
+                        >
+                          <option value="none">مكان خالٍ / منعزل (بدون مارة أو حشود)</option>
+                          <option value="silhouetted-pedestrians">مارة وعابرون مظللون في الشارع (بدون ملامح مستنسخة)</option>
+                          <option value="busy-street-market">سوق نشط وباعة ومتسوقون في الخلفية</option>
+                          <option value="patrolling-guards">دوريات حراس بالدروع على المحيط</option>
+                          <option value="tavern-guild-patrons">رواد حانة أو نقابة جالسون في الظلال</option>
+                          <option value="scholars-alchemists">مساعدو أبحاث وباحثون بين الأجهزة</option>
+                          <option value="distant-battle-troops">تشكيلات جنود ورايات بعيدة في الأفق</option>
+                        </select>
+                      </label>
+                      <label className="block">
+                        <span className="text-muted">نمط الورقة المرجعية للموقع</span>
+                        <select
+                          value={env.sheetMode || "multi-angle-sheet"}
+                          onChange={(e) =>
+                            onUpdateProject((prev) => ({
+                              ...prev,
+                              environments: prev.environments.map((x) =>
+                                x.id === env.id
+                                  ? {
+                                      ...x,
+                                      sheetMode: e.target.value as EnvironmentEntry["sheetMode"],
+                                    }
+                                  : x,
+                              ),
+                            }))
+                          }
+                          className="w-full mt-0.5 px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
+                        >
+                          <option value="multi-angle-sheet">ورقة متعددة الزوايا (تأسيس + زاوية عكسية + عمق)</option>
+                          <option value="single-establishing">لقطة تأسيسية شاملة مفردة (16:9)</option>
+                        </select>
+                      </label>
+                    </div>
                     <label className="block">
                       <span className="text-muted">الوصف المعماري الإنجليزي للرسم (اختياري — يعزز ثبات الموقع)</span>
                       <input
@@ -2091,19 +2422,38 @@ export function BibleView({
                       />
                     </label>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line">
+                    <button
+                      type="button"
+                      disabled={enrichingEnvId !== null}
+                      onClick={() => void handleEnrichEnvironments([env], env.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-line-strong bg-paper text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                    >
+                      {enrichingEnvId === env.id || enrichingEnvId === "all" ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <RefreshCw className="w-3 h-3 text-accent" />
+                      )}
+                      <span>إثراء مكاني ذكي</span>
+                    </button>
                     <button
                       type="button"
                       disabled={generatingEnvId !== null}
                       onClick={() => void handleGenerateEnvImage(env)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-accent text-white dark:text-slate-950 rounded hover:bg-accent-hover disabled:opacity-50 cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-accent text-white dark:text-slate-950 rounded hover:bg-accent-hover disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     >
                       {generatingEnvId === env.id ? (
                         <Loader2 className="w-3 h-3 animate-spin" />
                       ) : (
                         <Sparkles className="w-3 h-3" />
                       )}
-                      <span>{env.referenceUrl ? "إعادة توليد هذا الموقع فقط" : "توليد صورة الموقع"}</span>
+                      <span>
+                        {env.referenceUrl
+                          ? "إعادة توليد ورقة الموقع"
+                          : (env.sheetMode || "multi-angle-sheet") === "multi-angle-sheet"
+                            ? "توليد ورقة متعددة الزوايا"
+                            : "توليد صورة الموقع"}
+                      </span>
                     </button>
                     <label className="inline-block text-xs font-medium text-accent hover:underline cursor-pointer">
                       رفع صورة مرجعية للموقع

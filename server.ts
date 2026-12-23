@@ -19,7 +19,28 @@ import {
   type AutomationDeps,
   type DirectImageResult,
 } from "./server/automationService";
-import type { StudioProject } from "./src/types/studio";
+import {
+  approveAndIndexWork,
+  deleteWorkCorpusArtifacts,
+  detectLongVerbatimOverlap,
+  extractPdfTextWithOcrGate,
+  fetchAndIndexVerifiedManhwaPdLibrary,
+  getEmbeddingEngineState,
+  getRagOverviewStats,
+  initStarterRagMaterialsForProject,
+  loadChunksIndex,
+  readWorkFullTextForReview,
+  reconcileStaleStarterWork,
+  reembedAllChunksWithBgeM3,
+  runRagEvalBenchmark,
+  searchRagCollections,
+  storeAndIndexTextWork,
+  syncSeriesCollectionForProject,
+  tryLoadBgeM3Local,
+} from "./server/ragEngine";
+import { sanitizeAndUpgradeKnowledgeLibrary } from "./src/lib/knowledgeRag";
+import { enrichEnvironmentDetailsLocally } from "./src/lib/bibleExtractor";
+import type { EnvironmentEntry, KnowledgeWork, RagCollection, StudioProject } from "./src/types/studio";
 import {
   buildFailoverQueue,
   buildIdentityLockSummary,
@@ -308,7 +329,7 @@ function getProviderList(): ProviderDescriptor[] {
       label: process.env.CUSTOM_TEXT_LABEL?.trim() || "OpenAI / متوافق (Together / Cerebras / vLLM)",
       configured: isNonEmpty(process.env.CUSTOM_TEXT_BASE_URL) && isNonEmpty(process.env.CUSTOM_TEXT_MODEL),
       model: process.env.CUSTOM_TEXT_MODEL?.trim() || "غير محدد",
-      availableModels: [customTextModel, "gpt-4.1", "gpt-4.1-mini", "deepseek-chat"],
+      availableModels: Array.from(new Set([customTextModel, "gpt-4.1", "gpt-4.1-mini", "deepseek-chat"])),
       envVarsRequired: ["CUSTOM_TEXT_BASE_URL", "CUSTOM_TEXT_API_KEY", "CUSTOM_TEXT_MODEL"],
       commercialUseSummary: "OpenAI API يسمح تجاريًا ويُحيل ملكية المخرجات للمستخدم. للوسطاء (Together/HF) راجع رخصة كل وزن نموذج.",
       trainingPolicy: "OpenAI API لا يدرب على بيانات API. الوسطاء الآخرون يختلفون حسب المزود.",
@@ -321,7 +342,7 @@ function getProviderList(): ProviderDescriptor[] {
       label: "Anthropic Claude API",
       configured: isNonEmpty(process.env.ANTHROPIC_API_KEY),
       model: anthropicModel,
-      availableModels: [anthropicModel, "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"],
+      availableModels: Array.from(new Set([anthropicModel, "claude-sonnet-4-20250514", "claude-3-7-sonnet-latest"])),
       envVarsRequired: ["ANTHROPIC_API_KEY", "ANTHROPIC_MODEL"],
       commercialUseSummary: "مسموح تجاريًا مع نقل ملكية المخرجات وحماية تعويض حقوق نشر للخطط التجارية.",
       trainingPolicy: "بيانات API التجارية لا تُستخدم في تدريب النماذج.",
@@ -334,7 +355,7 @@ function getProviderList(): ProviderDescriptor[] {
       label: "Ollama محلي (مجاني بالكامل على جهازك)",
       configured: isNonEmpty(process.env.OLLAMA_BASE_URL) && isNonEmpty(process.env.OLLAMA_MODEL),
       model: process.env.OLLAMA_MODEL?.trim() || "غير محدد",
-      availableModels: [ollamaModel, "qwen2.5:14b", "llama3.1:8b", "gemma3:12b"],
+      availableModels: Array.from(new Set([ollamaModel, "qwen2.5:14b", "llama3.1:8b", "gemma3:12b"])),
       envVarsRequired: ["OLLAMA_BASE_URL", "OLLAMA_MODEL"],
       commercialUseSummary: "يعتمد كليًا على رخصة وزن النموذج الذي تشغّله (مثل Apache-2.0 أو MIT أو قيود خاصة).",
       trainingPolicy: "بياناتك تبقى على جهازك المحلي ولا تغادر الخادم.",
@@ -418,7 +439,7 @@ function getProviderList(): ProviderDescriptor[] {
       label: "واجهة صور سحابية متوافقة مع OpenAI",
       configured: isNonEmpty(process.env.CUSTOM_IMAGE_BASE_URL) && isNonEmpty(process.env.CUSTOM_IMAGE_MODEL),
       model: process.env.CUSTOM_IMAGE_MODEL?.trim() || "غير محدد",
-      availableModels: [customImageModel, "gpt-image-1", "black-forest-labs/FLUX.1-schnell"],
+      availableModels: Array.from(new Set([customImageModel, "gpt-image-1", "black-forest-labs/FLUX.1-schnell"])),
       envVarsRequired: ["CUSTOM_IMAGE_BASE_URL", "CUSTOM_IMAGE_API_KEY", "CUSTOM_IMAGE_MODEL"],
       commercialUseSummary:
         "gpt-image-1 (شروط OpenAI التجارية) و FLUX.1-schnell (Apache-2.0) مسموح بهما تجاريًا. تجنّب FLUX.1-dev للاستخدام التجاري بدون ترخيص تجاري منفصل.",
@@ -637,6 +658,81 @@ async function refreshLiveOpenRouterQuota(): Promise<boolean> {
   }
 }
 
+async function refreshLiveCloudflareNeurons(): Promise<boolean> {
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || "").trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || "").trim();
+  if (!accountId || !apiToken || !/^[a-zA-Z0-9_-]{8,64}$/.test(accountId)) return false;
+  try {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const query = `
+      query ($accountTag: string!, $dateGeq: string!) {
+        viewer {
+          accounts(filter: { accountTag: $accountTag }) {
+            aiInferenceAdaptiveGroups(limit: 50, filter: { date_geq: $dateGeq }) {
+              sum {
+                neurons
+              }
+            }
+          }
+        }
+      }
+    `;
+    const resp = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        query,
+        variables: { accountTag: accountId, dateGeq: todayIso },
+      }),
+      signal: AbortSignal.timeout(6500),
+    });
+    if (!resp.ok) return false;
+    const json = (await resp.json()) as {
+      errors?: unknown[];
+      data?: {
+        viewer?: {
+          accounts?: Array<{
+            aiInferenceAdaptiveGroups?: Array<{ sum?: { neurons?: number } }>;
+          }>;
+        };
+      };
+    };
+    if (Array.isArray(json.errors) && json.errors.length > 0) return false;
+    const groups = json?.data?.viewer?.accounts?.[0]?.aiInferenceAdaptiveGroups;
+    if (!Array.isArray(groups)) return false;
+
+    const usedNeurons = Math.round(
+      groups.reduce((acc, g) => acc + (Number(g?.sum?.neurons) || 0), 0),
+    );
+    const limitNeurons = 10000;
+    const remainingNeurons = Math.max(0, limitNeurons - usedNeurons);
+    const liveBalanceText = `متبقي ${remainingNeurons.toLocaleString("en-US")} / 10,000 Neurons (حيّ)`;
+
+    const ledger = loadQuotaLedger();
+    for (const pid of ["cloudflare-text", "cloudflare-ai"] as const) {
+      const entry = ledger.providers[pid] || {
+        usedToday: 0,
+        dailyLimit: pid === "cloudflare-text" ? 120 : 80,
+        lastUsedAt: null,
+        lastError: null,
+        failoverOutCount: 0,
+      };
+      entry.source = "live";
+      entry.liveLimitTokens = limitNeurons;
+      entry.liveRemainingTokens = remainingNeurons;
+      entry.liveBalanceText = liveBalanceText;
+      ledger.providers[pid] = entry;
+    }
+    saveQuotaLedger(ledger);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function recordProviderFailure(
   providerId: string,
   errorMsg: string,
@@ -769,7 +865,7 @@ function buildServerImageGuardrailsSuffix(raw: unknown): { pos: string; neg: str
     neg.push("nsfw", "nudity", "exposed skin", "cleavage", "bikini", "lingerie", "revealing outfit", "suggestive pose", "ecchi", "fanservice");
   }
   if (g.preferHijabForWomen === true) {
-    pos.push("female characters wearing modest flowing garments and tasteful headscarf/hijab");
+    pos.push("ONLY explicitly female characters wear modest flowing garments and tasteful headscarf/hijab covering hair and neck (NEVER on male characters)");
   }
   if (g.noShirkOrOccult !== false) {
     neg.push("pentagram", "demonic ritual", "occult altar", "idol worship", "satanic symbol", "blasphemy");
@@ -1366,16 +1462,22 @@ app.post("/api/studio/remove-bg", async (req: Request, res: Response) => {
 
 app.get("/api/quotas", async (req: Request, res: Response) => {
   if (req.query.live === "1") {
-    await refreshLiveOpenRouterQuota();
+    await Promise.all([refreshLiveOpenRouterQuota(), refreshLiveCloudflareNeurons()]);
   }
   res.json(getQuotaSnapshot());
 });
 
 app.post("/api/quotas/refresh", async (_req: Request, res: Response) => {
-  const openRouterRefreshed = await refreshLiveOpenRouterQuota();
+  const [openRouterRefreshed, cfRefreshed] = await Promise.all([
+    refreshLiveOpenRouterQuota(),
+    refreshLiveCloudflareNeurons(),
+  ]);
+  const refreshedLiveSources: string[] = [];
+  if (openRouterRefreshed) refreshedLiveSources.push("openrouter-free");
+  if (cfRefreshed) refreshedLiveSources.push("cloudflare-text", "cloudflare-ai");
   res.json({
     ...getQuotaSnapshot(),
-    refreshedLiveSources: openRouterRefreshed ? ["openrouter-free"] : [],
+    refreshedLiveSources,
   });
 });
 
@@ -1407,12 +1509,17 @@ app.patch("/api/quotas/:providerId", (req: Request, res: Response) => {
   if (!ledger.providers[providerId]) {
     return res.status(404).json({ error: "المزود غير موجود في سجل الحصص." });
   }
-  const { dailyLimit, resetUsed } = (req.body ?? {}) as {
+  const { dailyLimit, resetUsed, clearCustomLimit } = (req.body ?? {}) as {
     dailyLimit?: unknown;
     resetUsed?: unknown;
+    clearCustomLimit?: unknown;
   };
   if (typeof dailyLimit === "number" && Number.isFinite(dailyLimit) && dailyLimit >= 1 && dailyLimit <= 100000) {
     ledger.providers[providerId].dailyLimit = Math.round(dailyLimit);
+    ledger.providers[providerId].customLimitSet = true;
+  }
+  if (clearCustomLimit === true) {
+    ledger.providers[providerId].customLimitSet = false;
   }
   if (resetUsed === true) {
     ledger.providers[providerId].usedToday = 0;
@@ -2306,8 +2413,15 @@ async function executeSingleImagePreview(
         });
       }
 
+      captureLiveRateLimitHeaders("cloudflare-ai", cfResp.headers);
       if (!cfResp.ok) {
         if (cfResp.status === 429) {
+          recordProviderFailure(
+            "cloudflare-ai",
+            "انتهت حصة Cloudflare اليومية (10,000 Neurons)",
+            true,
+            parseRetryAfterMs(cfResp.headers, 60 * 60 * 1000),
+          );
           return res.status(429).json({
             error: "انتهت حصة Cloudflare اليومية (10,000 Neurons) — تتجدد تلقائيًا غدًا.",
           });
@@ -2939,24 +3053,36 @@ app.get("/api/projects", (_req: Request, res: Response) => {
     if (!Array.isArray(parsed?.projects)) {
       return res.json({ projects: null });
     }
-    // Automatically migrate legacy inline base64 images out of studio-store.json into data/media/
-    // and strip any legacy NASA knowledge entries removed in favor of legal art/style RAG sources
-    let nasaPurged = false;
-    const cleanedProjects = parsed.projects.map((proj: { knowledgeLibrary?: unknown[] }) => {
+    // Automatically migrate legacy inline base64 images out of studio-store.json into data/media/,
+    // strip legacy NASA entries, sync live chunksCount from chunks.json (never altering rightsStatus),
+    // and enforce strict RAG quarantine on any unbacked/fake-hash items.
+    const liveChunks = loadChunksIndex();
+    const liveChunksCountByWorkId = new Map<string, number>();
+    for (const ch of liveChunks) {
+      liveChunksCountByWorkId.set(ch.workId, (liveChunksCountByWorkId.get(ch.workId) || 0) + 1);
+    }
+    let libraryQuarantined = false;
+    const cleanedProjects = parsed.projects.map((proj: { knowledgeLibrary?: KnowledgeWork[] }) => {
       if (!Array.isArray(proj?.knowledgeLibrary)) return proj;
-      const filtered = proj.knowledgeLibrary.filter((k: unknown) => {
-        const rec = k as { sourceKind?: string; title?: string; sourceUrl?: string; tags?: string[] };
-        const hay = `${rec?.sourceKind || ""} ${rec?.title || ""} ${rec?.sourceUrl || ""} ${(rec?.tags || []).join(" ")}`.toLowerCase();
-        if (hay.includes("nasa")) {
-          nasaPurged = true;
-          return false;
+      const beforeJson = JSON.stringify(
+        proj.knowledgeLibrary.map((w) => [w.id, w.rightsStatus, w.sha256, w.hasFullText, w.chunksCount]),
+      );
+      const sanitized = sanitizeAndUpgradeKnowledgeLibrary(proj.knowledgeLibrary).map((w) => {
+        const reconciled = reconcileStaleStarterWork(w) || w;
+        const liveCount = liveChunksCountByWorkId.get(reconciled.id);
+        if (typeof liveCount === "number" && reconciled.chunksCount !== liveCount) {
+          return { ...reconciled, chunksCount: liveCount };
         }
-        return true;
+        return reconciled;
       });
-      return filtered.length === proj.knowledgeLibrary.length ? proj : { ...proj, knowledgeLibrary: filtered };
+      const afterJson = JSON.stringify(
+        sanitized.map((w) => [w.id, w.rightsStatus, w.sha256, w.hasFullText, w.chunksCount]),
+      );
+      if (beforeJson !== afterJson) libraryQuarantined = true;
+      return { ...proj, knowledgeLibrary: sanitized };
     });
     const migrated = externalizeProjectsMedia(cleanedProjects);
-    if (migrated.changed || nasaPurged) {
+    if (migrated.changed || libraryQuarantined) {
       const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
       fs.writeFileSync(
         tmpPath,
@@ -2979,7 +3105,16 @@ app.put("/api/projects", (req: Request, res: Response) => {
       return res.status(400).json({ error: "صيغة المشاريع غير صالحة." });
     }
     ensureDataDir();
-    const { projects } = externalizeProjectsMedia(incomingProjects);
+    const quarantinedProjects = incomingProjects.map((proj: { knowledgeLibrary?: KnowledgeWork[] }) => {
+      if (!Array.isArray(proj?.knowledgeLibrary)) return proj;
+      return {
+        ...proj,
+        knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(proj.knowledgeLibrary).map(
+          (w) => reconcileStaleStarterWork(w) || w,
+        ),
+      };
+    });
+    const { projects } = externalizeProjectsMedia(quarantinedProjects);
     const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
     fs.writeFileSync(tmpPath, JSON.stringify({ updatedAt: new Date().toISOString(), projects }, null, 2), "utf-8");
     fs.renameSync(tmpPath, STORE_PATH);
@@ -3826,6 +3961,316 @@ app.post("/api/knowledge/download-and-verify", async (req: Request, res: Respons
   } catch (err) {
     console.error("Download-and-verify error:", err);
     return res.status(502).json({ error: "تعذر تنزيل الملف وحساب بصمة SHA-256 حاليًا." });
+  }
+});
+
+// --- 6-COLLECTION HIERARCHICAL RAG ENGINE ROUTES ---
+app.post("/api/rag/status", (req: Request, res: Response) => {
+  try {
+    const library = Array.isArray(req.body?.library) ? (req.body.library as KnowledgeWork[]) : [];
+    return res.json(getRagOverviewStats(library));
+  } catch (err) {
+    console.error("RAG status error:", err);
+    return res.status(500).json({ error: "تعذر قراءة حالة محرك RAG." });
+  }
+});
+
+app.post("/api/rag/load-bge-m3", async (_req: Request, res: Response) => {
+  try {
+    const result = await reembedAllChunksWithBgeM3();
+    return res.json(result);
+  } catch (err) {
+    console.error("Load bge-m3 error:", err);
+    return res.status(500).json({
+      error: "تعذر تحميل نموذج bge-m3 محليًا.",
+      engineState: getEmbeddingEngineState(),
+    });
+  }
+});
+
+app.post("/api/rag/init-starters", async (req: Request, res: Response) => {
+  try {
+    const project = req.body?.project as StudioProject | undefined;
+    if (!project || !project.id) {
+      return res.status(400).json({ error: "بيانات المشروع مطلوبة لتهيئة مواد RAG الأولية." });
+    }
+    const { starterWorks, seriesResult } = await initStarterRagMaterialsForProject(project);
+    return res.json({
+      starterWorks,
+      seriesWorks: seriesResult.seriesWorks,
+      changedWorkIds: seriesResult.changedWorkIds,
+      purgedChunkIds: seriesResult.purgedChunkIds,
+      newChunkIds: seriesResult.newChunkIds,
+      engineState: getEmbeddingEngineState(),
+    });
+  } catch (err) {
+    console.error("RAG init starters error:", err);
+    return res.status(500).json({ error: "تعذر إنشاء وتقطيع مواد RAG الأولية." });
+  }
+});
+
+app.post("/api/rag/fetch-manhwa-pd", async (req: Request, res: Response) => {
+  try {
+    const library = Array.isArray(req.body?.library) ? (req.body.library as KnowledgeWork[]) : [];
+    const result = await fetchAndIndexVerifiedManhwaPdLibrary(library);
+    return res.json({
+      ...result,
+      engineState: getEmbeddingEngineState(),
+    });
+  } catch (err) {
+    console.error("RAG fetch-manhwa-pd error:", err);
+    return res.status(500).json({ error: "تعذّر تنزيل وفهرسة كتب الملك العام للمانهوا." });
+  }
+});
+
+app.post("/api/rag/sync-series", async (req: Request, res: Response) => {
+  try {
+    const project = req.body?.project as StudioProject | undefined;
+    if (!project || !project.id) {
+      return res.status(400).json({ error: "بيانات المشروع مطلوبة لمزامنة مجموعة series." });
+    }
+    const result = await syncSeriesCollectionForProject(project, project.knowledgeLibrary || []);
+    return res.json({
+      ...result,
+      engineState: getEmbeddingEngineState(),
+    });
+  } catch (err) {
+    console.error("RAG sync series error:", err);
+    return res.status(500).json({ error: "تعذر إعادة فهرسة مجموعة series." });
+  }
+});
+
+app.post("/api/rag/full-text", (req: Request, res: Response) => {
+  try {
+    const work = req.body?.work as KnowledgeWork | undefined;
+    if (!work || !work.id) {
+      return res.status(400).json({ error: "بيانات المادة مطلوبة." });
+    }
+    const found = readWorkFullTextForReview(work);
+    if (!found) {
+      return res.status(404).json({ error: "الملف النصي المحلي غير موجود لهذه المادة بعد." });
+    }
+    return res.json(found);
+  } catch (err) {
+    console.error("RAG full-text error:", err);
+    return res.status(500).json({ error: "تعذر قراءة النص الكامل للمادة." });
+  }
+});
+
+app.post("/api/rag/approve", async (req: Request, res: Response) => {
+  try {
+    const work = req.body?.work as KnowledgeWork | undefined;
+    const projectId = typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+    const clientLibrary = Array.isArray(req.body?.library) ? (req.body.library as KnowledgeWork[]) : [];
+    const reviewerName = typeof req.body?.reviewerName === "string" ? req.body.reviewerName.trim() : undefined;
+
+    if (!work || !work.id) {
+      return res.status(400).json({ error: "بيانات المادة مطلوبة للاعتماد." });
+    }
+
+    const approved = await approveAndIndexWork(work, { reviewerName });
+    if (!approved.ok || !approved.work) {
+      return res.status(400).json({
+        error: approved.error || "تعذّر اعتماد المادة.",
+        blockers: approved.blockers || [],
+      });
+    }
+
+    const approvedWork = approved.work;
+
+    // Immediately persist the approved work into studio-store.json so a reload cannot revert it.
+    if (projectId && fs.existsSync(STORE_PATH)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf-8"));
+        if (Array.isArray(parsed?.projects)) {
+          let touched = false;
+          const nextProjects = parsed.projects.map((proj: { id?: string; knowledgeLibrary?: KnowledgeWork[] }) => {
+            if (proj?.id !== projectId || !Array.isArray(proj?.knowledgeLibrary)) return proj;
+            touched = true;
+            const exists = proj.knowledgeLibrary.some((w) => w.id === approvedWork.id);
+            const mergedLib = exists
+              ? proj.knowledgeLibrary.map((w) => (w.id === approvedWork.id ? approvedWork : w))
+              : [approvedWork, ...proj.knowledgeLibrary];
+            return {
+              ...proj,
+              knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
+            };
+          });
+          if (touched) {
+            const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
+            fs.writeFileSync(
+              tmpPath,
+              JSON.stringify({ updatedAt: new Date().toISOString(), projects: nextProjects }, null, 2),
+              "utf-8",
+            );
+            fs.renameSync(tmpPath, STORE_PATH);
+          }
+        }
+      } catch (persistErr) {
+        console.error("Failed persisting approved RAG work:", persistErr);
+      }
+    }
+
+    const baseLibrary = clientLibrary.length > 0 ? clientLibrary : [approvedWork];
+    const hasApproved = baseLibrary.some((w) => w.id === approvedWork.id);
+    const nextLibrary = hasApproved
+      ? baseLibrary.map((w) => (w.id === approvedWork.id ? approvedWork : w))
+      : [approvedWork, ...baseLibrary];
+
+    return res.json({
+      ok: true,
+      work: approvedWork,
+      createdChunksCount: approved.createdChunksCount ?? 0,
+      totalChunksCount: approved.totalChunksCount ?? 0,
+      overview: getRagOverviewStats(nextLibrary),
+    });
+  } catch (err) {
+    console.error("RAG approve error:", err);
+    return res.status(500).json({ error: "تعذر اعتماد المادة وفهرسة مقاطعها." });
+  }
+});
+
+app.post("/api/rag/index-text", async (req: Request, res: Response) => {
+  try {
+    const { workId, collection, sourceTitle, textContent, previousFilePath } = req.body || {};
+    if (!workId || !collection || !sourceTitle || typeof textContent !== "string" || !textContent.trim()) {
+      return res.status(400).json({ error: "المعرف والمجموعة والعنوان والنص مطلوبة." });
+    }
+    const indexed = await storeAndIndexTextWork({
+      workId: String(workId),
+      collection: collection as RagCollection,
+      sourceTitle: String(sourceTitle),
+      textContent,
+      previousFilePath: previousFilePath ? String(previousFilePath) : null,
+    });
+    return res.json({
+      filePath: indexed.filePath,
+      sha256: indexed.sha256,
+      byteSize: indexed.byteSize,
+      chunksCount: indexed.chunks.length,
+      purgedChunkIds: indexed.purgedChunkIds,
+      indexedModel: indexed.indexedModel,
+      indexedAt: indexed.indexedAt,
+    });
+  } catch (err) {
+    console.error("RAG index-text error:", err);
+    return res.status(500).json({ error: "تعذر حفظ وتقطيع النص." });
+  }
+});
+
+app.post("/api/rag/index-pdf", async (req: Request, res: Response) => {
+  try {
+    const { workId, collection, sourceTitle, pdfBase64 } = req.body || {};
+    if (!workId || !collection || !sourceTitle || typeof pdfBase64 !== "string" || !pdfBase64.trim()) {
+      return res.status(400).json({ error: "بيانات ملف PDF مطلوبة." });
+    }
+    const cleanB64 = pdfBase64.replace(/^data:application\/pdf;base64,/, "");
+    const buf = Buffer.from(cleanB64, "base64");
+    if (buf.byteLength === 0 || buf.byteLength > 15 * 1024 * 1024) {
+      return res.status(400).json({ error: "حجم ملف PDF غير صالح (الحد الأقصى 15 ميجابايت)." });
+    }
+    const pdfHash = crypto.createHash("sha256").update(buf).digest("hex");
+    const extracted = await extractPdfTextWithOcrGate(buf);
+
+    if (extracted.ocrNeedsReview) {
+      return res.json({
+        sha256: pdfHash,
+        byteSize: buf.byteLength,
+        pageCount: extracted.pageCount,
+        wordsPerPage: extracted.wordsPerPage,
+        ocrNeedsReview: true,
+        extractionMethod: "pdf_ocr_pending",
+        chunksCount: 0,
+        extractedPreview: extracted.text.slice(0, 600),
+        message: "يبدو أن هذا الكتاب مصوّر/ممسوح ضوئيًا (أقل من 30 كلمة/صفحة). تم إيقاف التقطيع والاسترجاع حتى تتم مراجعة نص OCR يدويًا.",
+      });
+    }
+
+    const indexed = await storeAndIndexTextWork({
+      workId: String(workId),
+      collection: collection as RagCollection,
+      sourceTitle: String(sourceTitle),
+      textContent: extracted.text,
+    });
+    return res.json({
+      filePath: indexed.filePath,
+      sha256: indexed.sha256,
+      byteSize: indexed.byteSize,
+      pageCount: extracted.pageCount,
+      wordsPerPage: extracted.wordsPerPage,
+      ocrNeedsReview: false,
+      extractionMethod: "pdf_text",
+      chunksCount: indexed.chunks.length,
+      indexedModel: indexed.indexedModel,
+      indexedAt: indexed.indexedAt,
+    });
+  } catch (err) {
+    console.error("RAG index-pdf error:", err);
+    return res.status(500).json({ error: "تعذر استخراج النص من ملف PDF." });
+  }
+});
+
+app.post("/api/rag/search", async (req: Request, res: Response) => {
+  try {
+    const library = Array.isArray(req.body?.library) ? (req.body.library as KnowledgeWork[]) : [];
+    const query = String(req.body?.query || "").trim();
+    const collections = Array.isArray(req.body?.collections) ? (req.body.collections as RagCollection[]) : undefined;
+    const autoDetectForScene = req.body?.autoDetectForScene;
+    const topKPerCollection = Number(req.body?.topKPerCollection || 3);
+    const includePendingForDiagnosticPreview = Boolean(req.body?.includePendingForDiagnosticPreview);
+
+    if (!query) {
+      return res.status(400).json({ error: "نص البحث مطلوب." });
+    }
+    const result = await searchRagCollections(library, {
+      query,
+      collections,
+      autoDetectForScene,
+      topKPerCollection,
+      includePendingForDiagnosticPreview,
+    });
+    return res.json(result);
+  } catch (err) {
+    console.error("RAG search error:", err);
+    return res.status(500).json({ error: "تعذر تنفيذ البحث داخل مجموعات RAG." });
+  }
+});
+
+app.post("/api/rag/eval", async (req: Request, res: Response) => {
+  try {
+    const library = Array.isArray(req.body?.library) ? (req.body.library as KnowledgeWork[]) : [];
+    const includePendingForDiagnosticPreview = Boolean(req.body?.includePendingForDiagnosticPreview);
+    const report = await runRagEvalBenchmark(library, includePendingForDiagnosticPreview);
+    return res.json(report);
+  } catch (err) {
+    console.error("RAG eval error:", err);
+    return res.status(500).json({ error: "تعذر تشغيل اختبار الـ18 سؤالًا." });
+  }
+});
+
+app.post("/api/rag/check-copy", (req: Request, res: Response) => {
+  try {
+    const generatedText = String(req.body?.generatedText || "");
+    const minWords = Math.max(5, Math.min(20, Number(req.body?.minWords || 8)));
+    const chunks = loadChunksIndex();
+    const report = detectLongVerbatimOverlap(generatedText, chunks, minWords);
+    return res.json({ ...report, checkedChunksCount: chunks.length, minWords });
+  } catch (err) {
+    console.error("RAG check-copy error:", err);
+    return res.status(500).json({ error: "تعذر فحص التشابه والنسخ الحرفي." });
+  }
+});
+
+app.delete("/api/rag/work/:workId", (req: Request, res: Response) => {
+  try {
+    const workId = String(req.params.workId || "").trim();
+    const filePath = req.body?.filePath ? String(req.body.filePath) : null;
+    if (!workId) return res.status(400).json({ error: "معرف المادة مطلوب." });
+    const out = deleteWorkCorpusArtifacts(workId, filePath);
+    return res.json(out);
+  } catch (err) {
+    console.error("RAG delete work error:", err);
+    return res.status(500).json({ error: "تعذر حذف ملفات ومقاطع المادة." });
   }
 });
 
@@ -5015,9 +5460,29 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
               weatherAndTime: { type: "string" },
               materialsAndPalette: { type: "string" },
               stateChanges: { type: "string" },
+              spatialZones: {
+                type: "object",
+                properties: {
+                  foreground: { type: "string" },
+                  midground: { type: "string" },
+                  background: { type: "string" },
+                },
+                required: ["foreground", "midground", "background"],
+              },
+              movementPaths: { type: "string" },
+              elevationAndScale: { type: "string" },
               englishDesc: { type: "string" },
             },
-            required: ["name", "landmarks", "lightingDefault", "englishDesc"],
+            required: [
+              "name",
+              "compassLayout",
+              "landmarks",
+              "spatialZones",
+              "movementPaths",
+              "elevationAndScale",
+              "lightingDefault",
+              "englishDesc",
+            ],
           },
         },
         motionRules: {
@@ -5062,7 +5527,7 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
       `أنت أمين موسوعة الاستمرارية (Story Bible Architect) لمانهوا وويب تون احترافية. حلّل فكرة المشروع، الملخص، المخطط، أقواس الموسم وفصوله (seasonArcs)، خطط الفصول، ونص الفصل لاستخراج كافة العناصر اللازمة تلقائيًا:
 1) characters: كل شخصية أو كائن ظهر بالاسم أو شارك في الفكرة أو المخطط أو أقواس الموسم أو الحوار (بما في ذلك الشخصيات الثانوية والمهمّشة مثل الشهود والعمال وأمناء الأرشيف والحراس — واذكر في role إن كانت رئيسية أم ثانوية/مهمّشة؛ لا تستخرج "الراوي" أو "مؤثر صوتي"). **إلزامي:** صنّف entityType بدقة: "human" للبشر فقط، و"dragon" لأي تنين أو فرخ تنين، و"creature" لأي وحش/مخلوق غير بشري، و"spirit" لأي طيف أو همس مظلم أو كيان ظلي! **تحذير صارم:** إذا لم يكن الكيان "human"، ممنوع منعًا باتًا إعطاؤه عمرًا بشريًا ("young adult") أو شعرًا ("hair") أو وجه إنسان أو ملابس بشرية! اكتب له تشريح وحش/تنين/طيف حقيقي في visualFixed. **قاعدة بصرية صارمة لمنع تشابه الشخصيات (Unique Visual Fingerprints & Profession Matching):** يجب أن تختلف ملامح كل شخصية بشرية عن الأخرى جذرياً، ويجب **ربط المظهر بمهنة الشخصية ووظيفتها** (فالمحاسب يرتدي نظارات طبية دقيقة وملابس رسمية مرتبة، أمين الأرشيف مع نظارات وعدسات مكبرة وأصابع ملطخة، الحارس بملامح حادة وبنية قوية، المحقق بملامح متأهبة، إلخ). امنح كل شخصية وصفاً فريداً ومميزاً في حقول visualFixed (ملامح وجه، زاوية فك، تسريحة شعر، بنية جسدية، وندوب أو علامات بارزة خاصة بها وحدها). اكتب البيانات السردية بالعربية وحقول visualFixed بالإنجليزية الدقيقة المناسبة لبصمة الأسلوب البصري (${styleDesc}). في knowledgeRules: ضع knownFromChapter برقم الفصل أو 0 إذا كان ما يزال سرًا.
 2) outfits: زيّ واضح ومميز لكل شخصية **بشرية** فقط (لا تصمّم ملابس أو معاطف للتنانين والوحوش والأطياف!) **قاعدة صارمة لملابس البيئة والمهنة (World Environment & Profession Outfits):** يجب أن تتناسب خامات وقصات وألوان الملابس تماماً مع **بيئة وعالم القصة** (سواء كانت فانتازيا داكنة، سايبربانك، غموض مديني، أو عالم بقاء) وتنعكس على مهنة الشخصية ودورها (محاسب بملابس رسمية وأدوات متوافقة مع جو البيئة، حارس بدرع يناسب بيئة العصر، محقق بمعطف ملائم لجو المدينة، إلخ). يجب أن تختلف تصاميم وقصات وخامات وألوان الملابس بين كل شخصية وأخرى كلياً بحيث يكون لكل شخصية زي فريد يعكس هويتها وبيئتها مع frontDesc بالإنجليزية المتسقة مع نوع المانهوا، وmaterialsAndColors وconditionState بالعربية.
-3) environments: إلزامي — استخرج **جميع** المواقع والبيئات والأماكن والممرات بدقة فائقة وعالية الدقة (مثل محطة قطار مهجورة ومغلقة بمسارات صدئة وسقف زجاجي مهشم، مخبأ، مختبر سرّي، إلخ). صف compassLayout وlandmarks وlightingDefault وweatherAndTime بدقة معمارية وعميقة جداً، واكتب englishDesc كوصف بصري إنجليزي مفصل وغني للمعمار والمواد والإضاءة (e.g. Abandoned closed train station, rusted railway tracks, shattered glass dome ceiling, peeling posters, atmospheric dust, zero crowds).
+3) environments: إلزامي — استخرج **جميع** المواقع والبيئات والأماكن والممرات بدقة مكانية ومعمارية عالية جداً. حدّد compassLayout (الجهات الأربعة والمداخل والمخارج)، وspatialZones (الطبقات البصرية الثلاث: foreground أرضية ومقدمة القرب، midground بؤرة المواجهة والأعمدة، background الأفق والمخارج البعيدة)، وmovementPaths (مسارات الدخول والعبور ونقاط الاختناق القتالية)، وelevationAndScale (الارتفاع والطوابق والمقياس)، وlandmarks، وlightingDefault، وweatherAndTime، واكتب englishDesc كوصف معماري إنجليزي غني بالعمق والطبقات (zero crowds/people).
 4) motionRules: استخرج 2–4 قواعد حركة وكاميرا مميزة مناسبة لإيقاع هذا العمل أو الفصل (shotName, framingCode مثل EWS/LOW-HERO/OTS/ECU/DUTCH, cameraAngle, narrativeUse, axisRule، مع bodyMechanics وlensAndDepth وcontinuityRule بالإنجليزية).
 5) worldFacts: أهم قواعد العالم ونظام القوى والحقائق المستخلصة غير المكررة.
 تجنّب تكرار أي اسم أو قاعدة موجودة مسبقًا في existingCharacters أو existingEnvironments أو existingMotionRules أو existingFacts إلا إذا كانت الشخصية تفتقر للوصف البصري أو ظهرت لها معرفة/أزياء جديدة.`,
@@ -5095,6 +5560,144 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
     );
 
     res.json(result);
+  } catch (err) {
+    sendProviderError(res, err);
+  }
+});
+
+app.post("/api/environments/enrich", async (req: Request, res: Response) => {
+  try {
+    const { environments, projectTitle, discovery, styleProfile, chaptersContext, providerId, modelOverride, runId } =
+      req.body ?? {};
+    const list = Array.isArray(environments) ? (environments as EnvironmentEntry[]) : [];
+    if (list.length === 0) {
+      return res.status(400).json({ error: "أرسل موقعًا واحدًا على الأقل لإثراء تفاصيله المكانية." });
+    }
+
+    const schema = {
+      type: "object",
+      properties: {
+        enrichedEnvironments: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string" },
+              name: { type: "string" },
+              compassLayout: { type: "string" },
+              landmarks: { type: "string" },
+              lightingDefault: { type: "string" },
+              weatherAndTime: { type: "string" },
+              materialsAndPalette: { type: "string" },
+              spatialZones: {
+                type: "object",
+                properties: {
+                  foreground: { type: "string" },
+                  midground: { type: "string" },
+                  background: { type: "string" },
+                },
+                required: ["foreground", "midground", "background"],
+              },
+              movementPaths: { type: "string" },
+              elevationAndScale: { type: "string" },
+              englishDesc: { type: "string" },
+            },
+            required: [
+              "id",
+              "name",
+              "compassLayout",
+              "landmarks",
+              "spatialZones",
+              "movementPaths",
+              "elevationAndScale",
+              "englishDesc",
+            ],
+          },
+        },
+      },
+      required: ["enrichedEnvironments"],
+    };
+
+    try {
+      const aiRes = await runStructuredProvider<{
+        enrichedEnvironments: Array<{
+          id: string;
+          name: string;
+          compassLayout: string;
+          landmarks: string;
+          lightingDefault?: string;
+          weatherAndTime?: string;
+          materialsAndPalette?: string;
+          spatialZones: { foreground: string; midground: string; background: string };
+          movementPaths: string;
+          elevationAndScale: string;
+          englishDesc: string;
+        }>;
+      }>(
+        resolveProviderId(providerId),
+        `أنت مهندس بيئات ومصمم مواقع لمانهوا وويب تون احترافية. وسّع بطاقات المواقع والبيئات الحالية لتصبح مخططات مكانية دقيقة قابلة للرسم من أي زاوية دون تناقض:
+- compassLayout: حدّد الجهات والمداخل والمخارج وتوزّع العناصر (شمال/جنوب/شرق/غرب).
+- spatialZones: قسّم الفضاء إلى foreground (أرضية وعناصر قريبة للكاميرا)، midground (بؤرة الصراع والكتل الوسطى)، background (المخارج والعمق البعيد).
+- movementPaths: مسارات حركة الشخصيات، الممرات، السلالم، ونقاط الاختناق.
+- elevationAndScale: ارتفاع السقف، الشرفات أو الانحدارات، والاتساع.
+- englishDesc: وصف معماري إنجليزي غني بالطبقات الثلاث والخامات والإضاءة (بدون بشر).
+حافظ على هوية كل موقع واسمه ولا تحذف معالمه الموجودة بل ابنِ عليها.`,
+        JSON.stringify(
+          {
+            projectTitle: projectTitle || "",
+            worldTone: discovery?.tone || "",
+            worldTwist: discovery?.worldTwist || "",
+            stylePalette: styleProfile?.colorPaletteDesc || "",
+            chaptersContext: Array.isArray(chaptersContext) ? chaptersContext.slice(0, 8) : [],
+            environments: list.map((e) => ({
+              id: e.id,
+              name: e.name,
+              compassLayout: e.compassLayout,
+              landmarks: e.landmarks,
+              lightingDefault: e.lightingDefault,
+              weatherAndTime: e.weatherAndTime,
+              materialsAndPalette: e.materialsAndPalette,
+              englishDesc: e.englishDesc || "",
+            })),
+          },
+          null,
+          2,
+        ),
+        schema,
+        "env-spatial-enrich-v1.0",
+        runId ? String(runId) : undefined,
+        "low",
+        typeof modelOverride === "string" ? modelOverride : undefined,
+      );
+
+      const byId = new Map((aiRes.data?.enrichedEnvironments || []).map((x) => [x.id, x]));
+      const merged = list.map((orig) => {
+        const hit = byId.get(orig.id);
+        const localBase = enrichEnvironmentDetailsLocally(orig);
+        if (!hit) return localBase;
+        return {
+          ...localBase,
+          compassLayout: hit.compassLayout?.trim() || localBase.compassLayout,
+          landmarks: hit.landmarks?.trim() || localBase.landmarks,
+          lightingDefault: hit.lightingDefault?.trim() || localBase.lightingDefault,
+          weatherAndTime: hit.weatherAndTime?.trim() || localBase.weatherAndTime,
+          materialsAndPalette: hit.materialsAndPalette?.trim() || localBase.materialsAndPalette,
+          spatialZones: {
+            foreground: hit.spatialZones?.foreground?.trim() || localBase.spatialZones?.foreground || "",
+            midground: hit.spatialZones?.midground?.trim() || localBase.spatialZones?.midground || "",
+            background: hit.spatialZones?.background?.trim() || localBase.spatialZones?.background || "",
+          },
+          movementPaths: hit.movementPaths?.trim() || localBase.movementPaths,
+          elevationAndScale: hit.elevationAndScale?.trim() || localBase.elevationAndScale,
+          englishDesc: hit.englishDesc?.trim() || localBase.englishDesc,
+          sheetMode: orig.sheetMode || "multi-angle-sheet",
+        };
+      });
+      return res.json({ mode: "ai", environments: merged, provider: aiRes.provider, model: aiRes.model });
+    } catch {
+      const fallback = list.map((orig) => enrichEnvironmentDetailsLocally(orig));
+      return res.json({ mode: "local", environments: fallback });
+    }
   } catch (err) {
     sendProviderError(res, err);
   }

@@ -19,14 +19,32 @@ export function resolveGuardrails(project?: Pick<StudioProject, "contentGuardrai
   };
 }
 
-export function buildImagePositiveGuardrail(g: ContentGuardrails): string {
+export function buildImagePositiveGuardrail(
+  g: ContentGuardrails,
+  targetCharacters?: { name: string; gender?: "male" | "female" }[],
+): string {
   if (!g.enabled) return "";
   const parts: string[] = [];
   if (g.modestClothing) {
     parts.push("modest fully-covered respectful attire for all characters, loose practical layered garments, zero revealing cutouts");
   }
   if (g.preferHijabForWomen) {
-    parts.push("female characters wearing modest flowing clothing and tasteful headscarf/hijab covering hair and neck");
+    if (targetCharacters && targetCharacters.length > 0) {
+      const females = targetCharacters.filter((c) => c.gender === "female");
+      const males = targetCharacters.filter((c) => c.gender === "male");
+      if (females.length > 0) {
+        parts.push(
+          `ONLY female character(s) [${females.map((f) => f.name).join(", ")}] wear a modest headscarf/hijab covering hair and neck`,
+        );
+      }
+      if (males.length > 0) {
+        parts.push(
+          `male character(s) [${males.map((m) => m.name).join(", ")}] MUST NOT wear a hijab or headscarf`,
+        );
+      }
+    } else {
+      parts.push("female characters wearing modest flowing clothing and tasteful headscarf/hijab covering hair and neck (NEVER on male characters)");
+    }
   }
   if (g.noShirkOrOccult) {
     parts.push("clean fictional energy/artifact visuals without idols, demonic altars, pentagrams, ritual circles, or religious mockery");

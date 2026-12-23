@@ -187,9 +187,10 @@ export function translateArabicVisualCues(text: string): string {
       result = result.replace(pattern, " ");
     }
   }
-  // Keep any original English words already in text (strip stray Arabic, middots, lone punctuation/dashes)
+  // Keep any original English words already in text (strip stray Arabic, pipes, middots, lone numbers, and lone punctuation)
   const asciiParts = result
-    .replace(/[\u0600-\u06FF\u0660-\u0669،؛؟ـ·•]+/g, " ")
+    .replace(/[\u0600-\u06FF\u0660-\u0669،؛؟ـ·•|]+/g, " ")
+    .replace(/(?:^|\s)\d+(?=\s|$)/g, " ")
     .replace(/(?:^|\s)[-,.;:!?/\\()[\]{}]+(?=\s|$)/g, " ")
     .replace(/^[\s-,.;:]+|[\s-,.;:]+$/g, "")
     .replace(/\s{2,}/g, " ")
@@ -212,13 +213,43 @@ export function buildRichEnvironmentVisualCue(
   env: EnvironmentEntry | undefined,
   lighting?: string,
   colorMood?: string,
+  shotContext?: string,
 ): string {
   const rawParts: string[] = [];
   if (env?.englishDesc && env.englishDesc.trim()) {
     rawParts.push(env.englishDesc.trim());
   }
+
+  const shotLower = (shotContext || "").toLowerCase();
+  if (/close|cu|ecu|مقربة|قريبة/.test(shotLower)) {
+    rawParts.push("shallow depth architectural background behind subject");
+  } else if (/wide|ews|establish|واسعة|عريضة|تأسيس/.test(shotLower)) {
+    rawParts.push("wide-angle full spatial depth with clear corridors and exits");
+  }
+  if (/low|worm|سفلية|منخفضة/.test(shotLower)) {
+    rawParts.push("low-angle upward perspective showing towering walls and ceiling");
+  } else if (/high|overhead|bird|علوية|طائر/.test(shotLower)) {
+    rawParts.push("elevated vantage revealing floor layout and movement corridors");
+  }
+
+  const zonesText = env?.spatialZones
+    ? [env.spatialZones.foreground, env.spatialZones.midground, env.spatialZones.background]
+        .filter(Boolean)
+        .join(", ")
+    : "";
+
   const envRaw = env
-    ? [env.name, env.landmarks, env.compassLayout, env.materialsAndPalette, env.weatherAndTime, env.lightingDefault]
+    ? [
+        env.name,
+        env.landmarks,
+        env.compassLayout,
+        zonesText,
+        env.movementPaths,
+        env.elevationAndScale,
+        env.materialsAndPalette,
+        env.weatherAndTime,
+        env.lightingDefault,
+      ]
         .filter(Boolean)
         .join(" ")
     : "";
@@ -246,7 +277,7 @@ export function buildRichEnvironmentVisualCue(
   if (uniqueTokens.length === 0) {
     return "dramatic dark-fantasy ruined stone setting with atmospheric depth haze and stark rim lighting";
   }
-  return clipClean(uniqueTokens.join(", "), 175);
+  return clipClean(uniqueTokens.join(", "), 285);
 }
 
 export function matchMotionRuleForPanel(

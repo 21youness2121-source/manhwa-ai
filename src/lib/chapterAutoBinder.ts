@@ -1,4 +1,4 @@
-import { inferEntityType, normalizeArabicEntityKey } from "./bibleExtractor";
+import { inferCharacterGender, inferEntityType, normalizeArabicEntityKey } from "./bibleExtractor";
 import {
   buildImageNegativeGuardrail,
   buildImagePositiveGuardrail,
@@ -22,21 +22,32 @@ export function resolveActiveOutfitForChapter(
   const charOutfits = outfits.filter((o) => o.characterId === characterId);
   if (charOutfits.length === 0) return undefined;
 
+  const isGen = (label: string | undefined) => /^(الزي الافتتاحي|الزي الأساسي)/i.test((label || "").trim()) ? 1 : 0;
   const valid = charOutfits
     .filter(
       (o) =>
         o.validFromChapter <= chapterNumber &&
         (o.validToChapter === null || chapterNumber <= o.validToChapter),
     )
-    .sort((a, b) => b.validFromChapter - a.validFromChapter);
+    .sort((a, b) => {
+      if (b.validFromChapter !== a.validFromChapter) {
+        return b.validFromChapter - a.validFromChapter;
+      }
+      return isGen(a.label) - isGen(b.label);
+    });
 
   if (valid[0]) return valid[0];
 
   const fallbackPrior = charOutfits
     .filter((o) => o.validFromChapter <= chapterNumber)
-    .sort((a, b) => b.validFromChapter - a.validFromChapter);
+    .sort((a, b) => {
+      if (b.validFromChapter !== a.validFromChapter) {
+        return b.validFromChapter - a.validFromChapter;
+      }
+      return isGen(a.label) - isGen(b.label);
+    });
 
-  return fallbackPrior[0] || charOutfits[0];
+  return fallbackPrior[0] || charOutfits.find((o) => isGen(o.label) === 0) || charOutfits[0];
 }
 
 function textMentionsCharacter(normText: string, char: CharacterEntry): boolean {
@@ -257,8 +268,26 @@ export function compileCharacterSheetPrompt(
   const finishDirective =
     "FINISH: Authentic high-budget anime/manhwa studio production lineart — crisp tapered black/charcoal ink outlines separating the character cleanly from pure solid #FFFFFF white background (easy cutout), flat clean local colors, sharp hard-edge two-tone cel shading, zero airbrushed plastic skin, zero 3D render sheen, zero background environment.";
 
+  const resolvedGender = isNonHuman
+    ? undefined
+    : inferCharacterGender(character.canonicalName, character.role, character.gender);
+  const genderPresentationLine = isNonHuman
+    ? ""
+    : resolvedGender === "female"
+      ? "GENDER/PRESENTATION: STRICTLY FEMALE WOMAN — clearly feminine facial structure, softer jawline, defined upper lashes, graceful neck and narrower shoulders, modest feminine tailored proportions."
+      : "GENDER/PRESENTATION: STRICTLY MALE MAN — clearly masculine facial structure, firmer square/angular jawline, thicker straight brows, broader shoulders and masculine torso proportions.";
+  const genderNegativeCue = isNonHuman
+    ? ""
+    : resolvedGender === "female"
+      ? "male anatomy, masculine square jaw, facial hair, stubble, beard, mustache, broad male chest, gender swap, ambiguous male-looking face"
+      : "female anatomy, feminine breasts, lipstick, makeup lashes, hijab, headscarf, dress, skirt, gender swap, ambiguous female-looking face";
+
   const guardrails = resolveGuardrails(project);
-  const guardrailPositive = isNonHuman ? "" : buildImagePositiveGuardrail(guardrails);
+  const guardrailPositive = isNonHuman
+    ? ""
+    : buildImagePositiveGuardrail(guardrails, [
+        { name: character.canonicalName, gender: resolvedGender },
+      ]);
   const guardrailNegative = isNonHuman ? "" : buildImageNegativeGuardrail(guardrails);
 
   const prompt = [
@@ -268,7 +297,8 @@ export function compileCharacterSheetPrompt(
         ? "ISOLATED CHARACTER REFERENCE CUTOUT ON PURE WHITE #FFFFFF BACKGROUND (NO SCENERY):"
         : "4-ANGLE UNIQUE CHARACTER TURNAROUND SHEET ON PURE WHITE #FFFFFF BACKGROUND (NO SCENERY, NO DUPLICATE ANGLES):",
     `STYLE: ${project.styleProfile.name} (${project.styleProfile.version}): ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
-    `SUBJECT: ${character.canonicalName} — ${isNonHuman ? `STRICTLY NON-HUMAN ${entityType.toUpperCase()}` : character.role}. ${character.visualFixed.ageLook}, ${character.visualFixed.build}, head/eyes: ${character.visualFixed.faceAndEyes}, crest/hair: ${character.visualFixed.hair}, distinctive marks: ${character.visualFixed.marks}, 60-30-10 color accents: ${character.visualFixed.palette}.`,
+    ...(genderPresentationLine ? [genderPresentationLine] : []),
+    `SUBJECT: ${character.canonicalName} — ${isNonHuman ? `STRICTLY NON-HUMAN ${entityType.toUpperCase()}` : `${resolvedGender === "female" ? "female woman" : "male man"}, ${character.role}`}. ${character.visualFixed.ageLook}, ${character.visualFixed.build}, head/eyes: ${character.visualFixed.faceAndEyes}, crest/hair: ${character.visualFixed.hair}, distinctive marks: ${character.visualFixed.marks}, 60-30-10 color accents: ${character.visualFixed.palette}.`,
     `SURFACE/OUTFIT: ${outfitDesc}.`,
     compositionDirective,
     finishDirective,
@@ -284,11 +314,11 @@ export function compileCharacterSheetPrompt(
         : "4 distinct full-body head-to-toe views aligned left-to-right with wide white gaps between figures: (1) 0° Front, (2) 45° 3/4, (3) 90° Side Profile right, (4) 180° Rear Back (no face). Pure flat #FFFFFF white background, ZERO scenery, ZERO grid lines, ZERO text.";
 
   const compactPrompt = [
-    `${isNonHuman ? `NON-HUMAN ${entityType.toUpperCase()} MODEL SHEET:` : "CHARACTER MODEL SHEET:"} ${compactLayoutRule}`,
+    `${isNonHuman ? `NON-HUMAN ${entityType.toUpperCase()} MODEL SHEET:` : `CHARACTER MODEL SHEET (${resolvedGender === "female" ? "STRICTLY FEMALE WOMAN" : "STRICTLY MALE MAN"}):`} ${compactLayoutRule}`,
     `Subject: ${character.visualFixed.ageLook}, ${character.visualFixed.build}, face/eyes: ${character.visualFixed.faceAndEyes}, hair/crest: ${character.visualFixed.hair}, distinctive marks: ${character.visualFixed.marks}.`,
     `Outfit/Surface: ${outfitDesc.slice(0, 220)}.`,
     `Style: ${project.styleProfile.lineworkAndTone.slice(0, 180)}. Crisp clean ink outlines, hard-edge 2-tone cel shading, pure solid #FFFFFF white background only, borderless, clean cutout.`,
-    guardrailPositive ? guardrailPositive.slice(0, 140) : "",
+    guardrailPositive ? guardrailPositive.slice(0, 160) : "",
   ]
     .filter(Boolean)
     .join(" ")
@@ -308,6 +338,7 @@ export function compileCharacterSheetPrompt(
     project.styleProfile.negativeGlobal,
     guardrailNegative,
     nonHumanNegatives,
+    genderNegativeCue,
     ...character.exclusions,
     layoutNegatives,
     "glossy plastic skin, 3d cgi render, blurry face, distorted hands, watermark, signature, text overlays, speech bubbles",
@@ -338,20 +369,36 @@ export function compileEnvironmentSheetPrompt(
   const guardrailPositive = buildImagePositiveGuardrail(guardrails);
   const guardrailNegative = buildImageNegativeGuardrail(guardrails);
 
-  const richVisualCue = buildRichEnvironmentVisualCue(env);
-  const prompt = [
-    `Wide 16:9 dark-fantasy anime cel-shaded architectural environment concept art (empty location, zero people, borderless full-bleed illustration).`,
-    `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
-    `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
-    `LOCATION DETAILS: ${env.name} [${env.versionTag}] — Landmarks: ${env.landmarks || "distinctive ruins"}; Compass depth: ${env.compassLayout || "foreground path to deep focal horizon"}; Lighting: ${env.lightingDefault || "dramatic rim light"}; Atmosphere: ${env.weatherAndTime || "atmospheric mist"}; Materials: ${env.materialsAndPalette || project.styleProfile.colorPaletteDesc}.`,
-    `COMPOSITION: Clear foreground rubble/architecture, midground focal structure, deep atmospheric background haze, crisp tapered ink lineart, hard-edge two-tone shadows.`,
-    ...(guardrailPositive ? [guardrailPositive] : []),
-  ].join("\n");
+  const richVisualCue = buildRichEnvironmentVisualCue(env, env.lightingDefault, env.materialsAndPalette, "wide establishing");
+  const isMultiAngle = (env.sheetMode || "multi-angle-sheet") === "multi-angle-sheet";
+  const fg = env.spatialZones?.foreground || "textured foreground architectural ground plane";
+  const mg = env.spatialZones?.midground || env.landmarks || "central focal structures";
+  const bg = env.spatialZones?.background || "deep background exits and skyline haze";
+  const paths = env.movementPaths || "clear main entrance corridor and secondary exit path";
+  const scale = env.elevationAndScale || "tiered architectural elevation and realistic ceiling scale";
+
+  const prompt = isMultiAngle
+    ? [
+        `Wide 16:9 dark-fantasy anime cel-shaded architectural LOCATION TURNAROUND REFERENCE SHEET (3 clean borderless zones on one sheet: primary wide establishing angle on left 60%, opposite 180-degree reverse angle & exit corridor top-right, elevated spatial depth view bottom-right; ZERO people, ZERO text labels).`,
+        `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
+        `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
+        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear directional axes"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors/Movement Paths: ${paths}; Scale/Elevation: ${scale}; Lighting: ${env.lightingDefault || "dramatic rim light"}; Atmosphere: ${env.weatherAndTime || "atmospheric mist"}.`,
+        `CONSISTENCY: Maintain identical stone textures, lantern spacing, wall arches, and directional landmarks across all three camera angles, crisp tapered ink lineart, hard-edge two-tone cel shadows.`,
+        ...(guardrailPositive ? [guardrailPositive] : []),
+      ].join("\n")
+    : [
+        `Wide 16:9 dark-fantasy anime cel-shaded architectural environment concept art (empty location, zero people, borderless full-bleed illustration).`,
+        `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
+        `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
+        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear foreground-to-horizon axis"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors: ${paths}; Scale: ${scale}; Lighting: ${env.lightingDefault || "dramatic rim light"}; Atmosphere: ${env.weatherAndTime || "atmospheric mist"}; Materials: ${env.materialsAndPalette || project.styleProfile.colorPaletteDesc}.`,
+        `COMPOSITION: Distinct foreground rubble/floor, midground focal architecture, deep atmospheric background exits, crisp tapered ink lineart, hard-edge two-tone shadows.`,
+        ...(guardrailPositive ? [guardrailPositive] : []),
+      ].join("\n");
 
   const negativePrompt = [
     project.styleProfile.negativeGlobal,
     guardrailNegative,
-    "people, characters, crowd, faces, blurry background, 3d cgi render, photo, text, watermark, signature, speech bubbles, panel borders",
+    "people, characters, crowd, faces, blurry background, 3d cgi render, photo, text, labels, compass letters, watermark, signature, speech bubbles",
   ]
     .filter(Boolean)
     .join(", ");

@@ -206,12 +206,14 @@ export function ProviderSelectorModal({
                         title={quotas[p.id].realUnitNoteAr}
                       >
                         {quotas[p.id].source === "unlimited"
-                          ? "بلا حد"
+                          ? `بلا حد · ${quotas[p.id].usedToday} اليوم`
                           : quotas[p.id].liveBalanceText
                             ? quotas[p.id].liveBalanceText
                             : quotas[p.id].source === "live"
                               ? `${quotas[p.id].remaining}/${quotas[p.id].dailyLimit} حيّ`
-                              : `~${quotas[p.id].remaining}/${quotas[p.id].dailyLimit}`}
+                              : quotas[p.id].customLimitSet
+                                ? `${quotas[p.id].remaining}/${quotas[p.id].dailyLimit}`
+                                : `نُفّذ ${quotas[p.id].usedToday} اليوم`}
                       </span>
                     )}
                   </div>
@@ -252,11 +254,11 @@ export function ProviderSelectorModal({
             </div>
             {activeTextMeta?.availableModels && activeTextMeta.availableModels.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {activeTextMeta.availableModels.map((m) => {
+                {Array.from(new Set(activeTextMeta.availableModels)).map((m) => {
                   const chosen = customTextModelInput === m;
                   return (
                     <button
-                      key={m}
+                      key={`${selectedTextProviderId}-${m}`}
                       type="button"
                       onClick={() => {
                         setCustomTextModelInput(m);
@@ -364,12 +366,14 @@ export function ProviderSelectorModal({
                         title={quotas[p.id].realUnitNoteAr}
                       >
                         {quotas[p.id].source === "unlimited"
-                          ? "بلا حد"
+                          ? `بلا حد · ${quotas[p.id].usedToday} اليوم`
                           : quotas[p.id].liveBalanceText
                             ? quotas[p.id].liveBalanceText
                             : quotas[p.id].source === "live"
                               ? `${quotas[p.id].remaining}/${quotas[p.id].dailyLimit} حيّ`
-                              : `~${quotas[p.id].remaining}/${quotas[p.id].dailyLimit}`}
+                              : quotas[p.id].customLimitSet
+                                ? `${quotas[p.id].remaining}/${quotas[p.id].dailyLimit}`
+                                : `نُفّذ ${quotas[p.id].usedToday} اليوم`}
                       </span>
                     )}
                   </div>
@@ -427,11 +431,11 @@ export function ProviderSelectorModal({
             </label>
             {activeImageMeta?.availableModels && activeImageMeta.availableModels.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {activeImageMeta.availableModels.map((m) => {
+                {Array.from(new Set(activeImageMeta.availableModels)).map((m) => {
                   const chosen = customImageModelInput === m;
                   return (
                     <button
-                      key={m}
+                      key={`${selectedImageProviderId}-${m}`}
                       type="button"
                       onClick={() => {
                         setCustomImageModelInput(m);

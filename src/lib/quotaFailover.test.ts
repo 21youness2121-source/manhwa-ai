@@ -18,35 +18,48 @@ test("isQuotaOrRateLimitError recognizes 429, RESOURCE_EXHAUSTED, and quota mess
   assert.equal(isQuotaOrRateLimitError(new Error("Invalid JSON syntax")), false);
 });
 
-test("buildFailoverQueue skips exhausted and unconfigured providers automatically", () => {
+test("buildFailoverQueue skips only real 429 cooldown, live zero-remaining, or explicit custom cap providers, and computes real usage totals", () => {
   const ledger = createEmptyQuotaLedger("2026-12-22");
-  ledger.providers["gemini-image"].usedToday = 40;
-  ledger.providers["gemini-image"].dailyLimit = 40; // exhausted!
+  // Estimated provider with NO custom limit must NOT be skipped even if usedToday >= defaultDailyLimit
+  ledger.providers["gemini-server"].usedToday = 260;
+
+  // Live provider with real 0 remaining must be skipped
+  ledger.providers["groq-free"].source = "live";
+  ledger.providers["groq-free"].liveLimitRequests = 100;
+  ledger.providers["groq-free"].liveRemainingRequests = 0;
+
+  // Provider in real 429 cooldown must be skipped
+  ledger.providers["gemini-image"].usedToday = 5;
+  ledger.providers["gemini-image"].cooldownUntil = new Date(Date.now() + 120_000).toISOString();
+
   ledger.providers["cloudflare-ai"].usedToday = 10;
-  ledger.providers["cloudflare-ai"].dailyLimit = 80;
 
   const configured = {
+    "gemini-server": true,
+    "groq-free": true,
     "gemini-image": true,
     "cloudflare-ai": true,
     "pollinations-free": true,
     comfyui: false,
   };
 
-  const { queue, skippedExhausted } = buildFailoverQueue(
-    "gemini-image",
-    "image",
-    configured,
-    ledger,
-  );
+  const textRes = buildFailoverQueue("groq-free", "text", configured, ledger);
+  assert.deepEqual(textRes.skippedExhausted, ["groq-free"]);
+  assert.deepEqual(textRes.queue, ["gemini-server"]);
 
-  assert.deepEqual(skippedExhausted, ["gemini-image"]);
-  assert.deepEqual(queue, ["cloudflare-ai", "pollinations-free"]);
+  const imgRes = buildFailoverQueue("gemini-image", "image", configured, ledger);
+  assert.deepEqual(imgRes.skippedExhausted, ["gemini-image"]);
+  assert.deepEqual(imgRes.queue, ["cloudflare-ai", "pollinations-free"]);
 
   const entries = buildQuotaEntries(ledger, configured);
+  assert.equal(entries.find((e) => e.providerId === "gemini-server")?.customLimitSet, false);
   const totals = summarizeQuotaTotals(entries);
-  assert.equal(totals.exhaustedCount, 1);
+  assert.equal(totals.textUsedToday, 260);
+  assert.equal(totals.imageUsedToday, 15);
+  assert.equal(totals.liveTextLimit, 100);
+  assert.equal(totals.liveTextRemaining, 0);
+  assert.equal(totals.exhaustedCount, 2);
   assert.equal(totals.readyImageProviders, 2);
-  assert.equal(totals.imageRemaining, 70 + 60);
 });
 
 test("buildIdentityLockSummary produces concise preserved character/style summary", () => {

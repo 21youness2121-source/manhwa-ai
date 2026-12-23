@@ -35,6 +35,7 @@ export interface ProviderQuotaEntry {
   liveBalanceText: string | null;
   liveResetAt: string | null;
   cooldownUntil: string | null;
+  customLimitSet: boolean;
   resetDate: string;
   lastUsedAt: string | null;
   lastError: string | null;
@@ -55,6 +56,7 @@ export interface FailoverEventRecord {
 export interface ProviderLedgerRecord {
   usedToday: number;
   dailyLimit: number;
+  customLimitSet?: boolean;
   lastUsedAt: string | null;
   lastError: string | null;
   failoverOutCount: number;
@@ -83,8 +85,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "Gemini (الخادم)",
     defaultModel: "gemini-helium",
     defaultDailyLimit: 250,
-    unitLabelAr: "طلب محلي/يوم",
-    realUnitNoteAr: "تقديري محلي (يرصد 429 الحقيقي)",
+    unitLabelAr: "طلب فعلي اليوم",
+    realUnitNoteAr: "عدّاد فعلي لطلبات اليوم (Google لا يوفّر API للرصيد المتبقي — يرصد 429 الحقيقي)",
     defaultSource: "estimated",
   },
   {
@@ -94,7 +96,7 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     defaultModel: "llama-3.3-70b-versatile",
     defaultDailyLimit: 100,
     unitLabelAr: "طلب/يوم",
-    realUnitNoteAr: "ترويسات x-ratelimit حية بعد أول طلب",
+    realUnitNoteAr: "ترويسات x-ratelimit حيّة من الخادم بعد أول طلب",
     defaultSource: "estimated",
   },
   {
@@ -104,7 +106,7 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     defaultModel: "deepseek/deepseek-r1-0528:free",
     defaultDailyLimit: 50,
     unitLabelAr: "طلب/يوم",
-    realUnitNoteAr: "رصيد وحدود حية عبر /api/v1/key",
+    realUnitNoteAr: "رصيد واستهلاك يومي حيّ عبر /api/v1/key",
     defaultSource: "estimated",
   },
   {
@@ -113,8 +115,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "Cloudflare Workers AI",
     defaultModel: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     defaultDailyLimit: 120,
-    unitLabelAr: "طلب محلي/يوم",
-    realUnitNoteAr: "تقديري محلي (الوحدة الفعلية: 10,000 Neurons/يوم)",
+    unitLabelAr: "طلب فعلي اليوم",
+    realUnitNoteAr: "10,000 Neurons/يوم — قراءة حيّة مع صلاحية Analytics Read، وإلا عدّاد فعلي + رصد 429",
     defaultSource: "estimated",
   },
   {
@@ -123,8 +125,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "مزود OpenAI-Compatible مخصص",
     defaultModel: "custom-model",
     defaultDailyLimit: 200,
-    unitLabelAr: "طلب محلي/يوم",
-    realUnitNoteAr: "يرصد ترويسات المزود أو 429 الحقيقي",
+    unitLabelAr: "طلب فعلي اليوم",
+    realUnitNoteAr: "يرصد ترويسات المزود الحية أو 429 الحقيقي",
     defaultSource: "estimated",
   },
   {
@@ -134,7 +136,7 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     defaultModel: "claude-sonnet-4-20250514",
     defaultDailyLimit: 100,
     unitLabelAr: "طلب/دقيقة",
-    realUnitNoteAr: "ترويسات anthropic-ratelimit حية بعد أول طلب",
+    realUnitNoteAr: "ترويسات anthropic-ratelimit حيّة بعد أول طلب",
     defaultSource: "estimated",
   },
   {
@@ -154,8 +156,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "Gemini Image (الخادم)",
     defaultModel: "gemini-3.1-flash-lite-image",
     defaultDailyLimit: 40,
-    unitLabelAr: "صورة محلية/يوم",
-    realUnitNoteAr: "تقديري محلي (يدعم المراجع · يرصد 429 الحقيقي)",
+    unitLabelAr: "صورة فعلية اليوم",
+    realUnitNoteAr: "عدّاد فعلي لصور اليوم (Google لا يوفّر API للرصيد المتبقي · يدعم المراجع · يرصد 429)",
     supportsImageRefs: true,
     defaultSource: "estimated",
   },
@@ -165,8 +167,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "Cloudflare Flux (10K Neurons)",
     defaultModel: "@cf/black-forest-labs/flux-2-klein-4b",
     defaultDailyLimit: 80,
-    unitLabelAr: "صورة محلية/يوم",
-    realUnitNoteAr: "تقديري محلي (10,000 Neurons/يوم · Flux 2 Klein يدعم المراجع)",
+    unitLabelAr: "صورة فعلية اليوم",
+    realUnitNoteAr: "10,000 Neurons/يوم — قراءة حيّة مع صلاحية Analytics Read، وإلا عدّاد فعلي + رصد 429",
     supportsImageRefs: true,
     defaultSource: "estimated",
   },
@@ -176,8 +178,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "Pollinations AI",
     defaultModel: "flux",
     defaultDailyLimit: 60,
-    unitLabelAr: "صورة محلية/يوم",
-    realUnitNoteAr: "تقديري محلي (Pollen · نص فقط بدون صور مرجعية)",
+    unitLabelAr: "صورة فعلية اليوم",
+    realUnitNoteAr: "عدّاد فعلي للصور (Pollen · نص فقط بدون صور مرجعية · يرصد 429)",
     supportsImageRefs: false,
     defaultSource: "estimated",
   },
@@ -198,8 +200,8 @@ export const PROVIDER_QUOTA_SPECS: ProviderQuotaSpec[] = [
     labelAr: "مزود صور مخصص",
     defaultModel: "custom-image",
     defaultDailyLimit: 100,
-    unitLabelAr: "صورة محلية/يوم",
-    realUnitNoteAr: "تقديري محلي (يحاول /images/edits للمراجع)",
+    unitLabelAr: "صورة فعلية اليوم",
+    realUnitNoteAr: "عدّاد فعلي للصور (يحاول /images/edits للمراجع · يرصد 429)",
     supportsImageRefs: true,
     defaultSource: "estimated",
   },
@@ -238,6 +240,7 @@ export function createEmptyQuotaLedger(date = todayUtcIso()): QuotaLedgerState {
     providers[spec.providerId] = {
       usedToday: 0,
       dailyLimit: spec.defaultDailyLimit,
+      customLimitSet: false,
       lastUsedAt: null,
       lastError: null,
       failoverOutCount: 0,
@@ -281,6 +284,7 @@ export function ensureFreshDailyLedger(
     mergedProviders[spec.providerId] = {
       usedToday: sameDay && typeof prev?.usedToday === "number" ? Math.max(0, prev.usedToday) : 0,
       dailyLimit: limit,
+      customLimitSet: Boolean(prev?.customLimitSet),
       lastUsedAt: sameDay ? prev?.lastUsedAt || null : null,
       lastError: sameDay ? prev?.lastError || null : null,
       failoverOutCount: sameDay && typeof prev?.failoverOutCount === "number" ? prev.failoverOutCount : 0,
@@ -338,6 +342,7 @@ export function buildQuotaEntries(
       ? raw.liveLimitRequests!
       : Math.max(1, raw.dailyLimit || spec.defaultDailyLimit);
     const usedToday = Math.max(0, raw.usedToday || 0);
+    const customLimitSet = Boolean(raw.customLimitSet);
     const remaining = hasLiveReq
       ? Math.max(0, raw.liveRemainingRequests!)
       : source === "unlimited"
@@ -392,6 +397,7 @@ export function buildQuotaEntries(
       liveBalanceText: raw.liveBalanceText ?? null,
       liveResetAt: raw.liveResetAt ?? null,
       cooldownUntil: inCooldown ? raw.cooldownUntil || null : null,
+      customLimitSet,
       resetDate: ledger.resetDate,
       lastUsedAt: raw.lastUsedAt,
       lastError: raw.lastError,
@@ -463,8 +469,13 @@ export function buildFailoverQueue(
       typeof rec.liveRemainingRequests === "number" &&
       typeof rec.liveLimitRequests === "number" &&
       rec.liveRemainingRequests <= 0;
+    const userCapHit = Boolean(
+      rec?.customLimitSet &&
+      typeof rec.dailyLimit === "number" &&
+      rec.usedToday >= rec.dailyLimit,
+    );
 
-    if (inRealCooldown || liveZero) {
+    if (inRealCooldown || liveZero || userCapHit) {
       skippedExhausted.push(id);
       continue;
     }
@@ -479,6 +490,12 @@ export function summarizeQuotaTotals(entries: ProviderQuotaEntry[]): {
   textLimit: number;
   imageRemaining: number;
   imageLimit: number;
+  textUsedToday: number;
+  imageUsedToday: number;
+  liveTextRemaining: number;
+  liveTextLimit: number;
+  liveImageRemaining: number;
+  liveImageLimit: number;
   readyTextProviders: number;
   readyImageProviders: number;
   exhaustedCount: number;
@@ -488,6 +505,12 @@ export function summarizeQuotaTotals(entries: ProviderQuotaEntry[]): {
   let textLimit = 0;
   let imageRemaining = 0;
   let imageLimit = 0;
+  let textUsedToday = 0;
+  let imageUsedToday = 0;
+  let liveTextRemaining = 0;
+  let liveTextLimit = 0;
+  let liveImageRemaining = 0;
+  let liveImageLimit = 0;
   let readyTextProviders = 0;
   let readyImageProviders = 0;
   let exhaustedCount = 0;
@@ -498,15 +521,25 @@ export function summarizeQuotaTotals(entries: ProviderQuotaEntry[]): {
     if (e.source === "live") liveProvidersCount += 1;
     if (e.status === "exhausted" || e.status === "cooldown") exhaustedCount += 1;
     if (e.kind === "text") {
+      textUsedToday += e.usedToday;
       if (e.source !== "unlimited") {
         textRemaining += e.remaining;
         textLimit += e.dailyLimit;
       }
+      if (e.source === "live" && typeof e.liveRemainingRequests === "number" && typeof e.liveLimitRequests === "number") {
+        liveTextRemaining += e.liveRemainingRequests;
+        liveTextLimit += e.liveLimitRequests;
+      }
       if (e.status !== "exhausted" && e.status !== "cooldown") readyTextProviders += 1;
     } else {
+      imageUsedToday += e.usedToday;
       if (e.source !== "unlimited") {
         imageRemaining += e.remaining;
         imageLimit += e.dailyLimit;
+      }
+      if (e.source === "live" && typeof e.liveRemainingRequests === "number" && typeof e.liveLimitRequests === "number") {
+        liveImageRemaining += e.liveRemainingRequests;
+        liveImageLimit += e.liveLimitRequests;
       }
       if (e.status !== "exhausted" && e.status !== "cooldown") readyImageProviders += 1;
     }
@@ -517,6 +550,12 @@ export function summarizeQuotaTotals(entries: ProviderQuotaEntry[]): {
     textLimit,
     imageRemaining,
     imageLimit,
+    textUsedToday,
+    imageUsedToday,
+    liveTextRemaining,
+    liveTextLimit,
+    liveImageRemaining,
+    liveImageLimit,
     readyTextProviders,
     readyImageProviders,
     exhaustedCount,

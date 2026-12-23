@@ -3,6 +3,7 @@ import type {
   ChapterEntry,
   CharacterEntityType,
   CharacterEntry,
+  CharacterGender,
   EnvironmentEntry,
   ModelRun,
   OutfitVersion,
@@ -21,6 +22,7 @@ export interface ExtractedCharacterInput {
   canonicalName: string;
   aliases?: string[];
   entityType?: CharacterEntityType;
+  gender?: CharacterGender;
   role?: string;
   externalGoal?: string;
   internalNeed?: string;
@@ -36,6 +38,8 @@ export interface ExtractedOutfitInput {
   characterName: string;
   label: string;
   validFromChapter?: number;
+  garmentCategory?: string;
+  primaryColorHex?: string;
   frontDesc?: string;
   backDesc?: string;
   materialsAndColors?: string;
@@ -50,6 +54,13 @@ export interface ExtractedEnvironmentInput {
   weatherAndTime?: string;
   materialsAndPalette?: string;
   stateChanges?: string;
+  spatialZones?: {
+    foreground?: string;
+    midground?: string;
+    background?: string;
+  };
+  movementPaths?: string;
+  elevationAndScale?: string;
   englishDesc?: string;
 }
 
@@ -213,12 +224,190 @@ export function isNonHumanEntity(char: {
   return t !== "human";
 }
 
+const FEMALE_NAMES_HINT = [
+  "ليلى", "ندى", "سلمى", "مريم", "نور", "سارة", "ساره", "آية", "اية", "هبة", "فاطمة",
+  "عائشة", "أمل", "امل", "دينا", "رنا", "ياسمين", "هند", "زهراء", "زينب", "حسناء",
+  "أمينة", "امينة", "مي", "لينا", "تالا", "جنى", "ريم", "شيرين", "هناء", "هدى",
+  "إيمان", "سميرة", "نورة", "منى", "أروى", "شهد", "لجين", "سعاد", "عبير", "ربى",
+  "layla", "leila", "nada", "salma", "maryam", "noor", "sara", "sarah", "aya", "heba",
+  "fatima", "aisha", "amal", "dina", "rana", "yasmin", "hend", "zahra", "zainab",
+  "amina", "lina", "reem", "hana", "huda", "mona", "arwa", "elena", "maya", "claire",
+];
+
+export function inferCharacterGender(
+  name: string,
+  roleHint?: string,
+  explicitGender?: CharacterGender | string | null,
+): CharacterGender {
+  if (explicitGender === "female" || explicitGender === "male") return explicitGender;
+  const hayRaw = `${name || ""} ${roleHint || ""}`.toLowerCase();
+  if (/\bfemale\b|\bwoman\b|\bgirl\b|\bheroine\b|\blady\b|\bqueen\b|\bprincess\b/.test(hayRaw)) {
+    return "female";
+  }
+  if (/\bmale\b|\bman\b|\bboy\b|\bhero\b|\bking\b|\bprince\b/.test(hayRaw)) {
+    return "male";
+  }
+  const firstToken = (name || "").trim().split(/\s+/)[0]?.toLowerCase() || "";
+  if (FEMALE_NAMES_HINT.some((fn) => firstToken === fn || firstToken.startsWith(fn))) {
+    return "female";
+  }
+  if (/بطلة|صحفية|الصحفية|أمينة|امينة|محققة|مهندسة|طبيبة|أستاذة|باحثة|مراسلة|محاسبة|ملكة|أميرة|امرأة|فتاة|أخت|زوجة|ابنة/.test(hayRaw)) {
+    return "female";
+  }
+  return "male";
+}
+
+export interface CastPalettePreset {
+  id: string;
+  labelAr: string;
+  colorNameEn: string;
+  hex: string;
+  accentEn: string;
+}
+
+export const DISTINCT_CAST_PALETTES: CastPalettePreset[] = [
+  { id: "deep-navy", labelAr: "كحلي داكن مع فضي", colorNameEn: "deep navy", hex: "#1F3557", accentEn: "cool silver clasps" },
+  { id: "muted-burgundy", labelAr: "عنابي هادئ مع كريمي", colorNameEn: "muted burgundy", hex: "#6B2D3D", accentEn: "warm cream inner layer" },
+  { id: "dusty-teal", labelAr: "أزرق مخضّر مغبّر مع رمادي", colorNameEn: "dusty teal", hex: "#2D5F66", accentEn: "pale stone buttons" },
+  { id: "olive-green", labelAr: "زيتي عسكري مع نحاسي", colorNameEn: "olive green", hex: "#4B5939", accentEn: "brushed brass trim" },
+  { id: "warm-taupe", labelAr: "بيج رمادي دافئ مع شوكولاتة", colorNameEn: "warm taupe", hex: "#7A6B58", accentEn: "dark espresso leather" },
+  { id: "charcoal-obsidian", labelAr: "فحمي داكن مع لؤلؤي", colorNameEn: "charcoal obsidian", hex: "#26282E", accentEn: "pearl-gray piping" },
+  { id: "ochre-camel", labelAr: "جملي دافئ مع أردوازي", colorNameEn: "warm camel ochre", hex: "#9E7038", accentEn: "slate wool trim" },
+  { id: "rust-terracotta", labelAr: "قرميدي محروق مع كحلي", colorNameEn: "rust terracotta", hex: "#8A4632", accentEn: "matte iron buckles" },
+  { id: "forest-pine", labelAr: "أخضر صنوبري مع عاجي", colorNameEn: "forest pine", hex: "#24473A", accentEn: "muted ivory collar" },
+  { id: "slate-plum", labelAr: "برقوقي رمادي مع ذهبي مطفأ", colorNameEn: "slate plum", hex: "#4E3A54", accentEn: "aged bronze accents" },
+  { id: "steel-blue", labelAr: "أزرق فولاذي مع أبيض مائل للرمادي", colorNameEn: "steel blue", hex: "#456380", accentEn: "off-white ribbed knit" },
+  { id: "ash-cream", labelAr: "كريمي رمادي مع جرافيت", colorNameEn: "ash cream", hex: "#B9B2A3", accentEn: "graphite seams" },
+];
+
+export interface WardrobeTemplate {
+  category: string;
+  labelAr: string;
+  genderFit: "male" | "female" | "any";
+  roleKeywords: string[];
+  frontTemplate: (colorEn: string, accentEn: string, modestSuffix: string) => string;
+  backTemplate: (colorEn: string, accentEn: string) => string;
+  materialsAr: (labelAr: string) => string;
+}
+
+export const ROLE_WARDROBE_CATALOG: WardrobeTemplate[] = [
+  {
+    category: "trench-coat",
+    labelAr: "معطف تحقيق طويل",
+    genderFit: "male",
+    roleKeywords: ["محقق", "تحقيق", "بطل", "ضابط", "رئيسي"],
+    frontTemplate: (c, a, m) => `Tailored double-breasted ${c} wool trench coat with storm flap and ${a}, worn over a high-neck dark knit shirt, straight trousers, lace-up leather boots${m}`,
+    backTemplate: (c, a) => `Long ${c} trench coat rear with inverted center vent, belted waist tab with ${a}, structured shoulder yoke`,
+    materialsAr: (l) => `صوف سميك ${l}، أزرار مطفأة، وحذاء جلدي عملي`,
+  },
+  {
+    category: "three-piece-suit",
+    labelAr: "بدلة رسمية ثلاثية القطع",
+    genderFit: "male",
+    roleKeywords: ["منسق", "مدير", "رجل أعمال", "دبلوماسي", "مستشار", "وزير", "هيئة", "تاجر"],
+    frontTemplate: (c, a, m) => `Crisp ${c} three-piece tailored suit with fitted waistcoat, structured lapels, crisp pale collar shirt, silk tie and ${a}, dress shoes${m}`,
+    backTemplate: (c, a) => `Sharp tailored ${c} suit jacket rear with twin side vents and tapered trousers, clean shoulder seams with ${a}`,
+    materialsAr: (l) => `قماش صوفي مفصّل ${l}، قميص قطني ناعم، وحزام جلدي`,
+  },
+  {
+    category: "tweed-jacket",
+    labelAr: "سترة تويد أكاديمية",
+    genderFit: "male",
+    roleKeywords: ["محاسب", "أستاذ", "باحث", "كاتب", "أرشيف", "طبيب", "عالم", "مؤرخ"],
+    frontTemplate: (c, a, m) => `Textured ${c} tweed blazer with suede elbow patches, buttoned waistcoat over pale shirt, rolled cuff detail, relaxed chinos and ${a}${m}`,
+    backTemplate: (c) => `Structured ${c} tweed jacket back showing woven herringbone grain and central pleat, simple trouser silhouette`,
+    materialsAr: (l) => `صوف تويد محبوك ${l}، رقع مرفق جلدية، وقميص كتان`,
+  },
+  {
+    category: "work-shirt",
+    labelAr: "قميص عمل ميداني عملي",
+    genderFit: "male",
+    roleKeywords: ["عامل", "مهندس", "فني", "حرفي", "حداد", "ميكانيكي", "متقاعد", "صياد"],
+    frontTemplate: (c, a, m) => `Sturdy ${c} heavy-cotton button work shirt with chest utility pockets, rolled sleeves over ribbed undershirt, reinforced canvas trousers, heavy work boots and ${a}${m}`,
+    backTemplate: (c) => `Simple practical ${c} work shirt back with shoulder gusset pleats and utility loop, rugged canvas trouser seat`,
+    materialsAr: (l) => `قطن متين ${l}، جيوب أدوات، وأحذية عمل سميكة`,
+  },
+  {
+    category: "bomber-jacket",
+    labelAr: "سترة طيار / ميدان قصيرة",
+    genderFit: "male",
+    roleKeywords: ["سائق", "كشاف", "لص", "مقاتل", "طيار", "مراس", "شاب"],
+    frontTemplate: (c, a, m) => `Cropped ${c} canvas field bomber jacket with stand-up ribbed collar and ${a}, layered over grey crewneck tee, tactical cargo pants, sturdy high-top boots${m}`,
+    backTemplate: (c) => `Compact ${c} bomber jacket rear with gathered ribbed hem and articulated shoulder seams, utility cargo legs`,
+    materialsAr: (l) => `قماش قنب معالج ${l}، ياقة محبوكة، وبنطال عملي متعدد الجيوب`,
+  },
+  {
+    category: "field-parka",
+    labelAr: "سترة باركا بقبعة عملية",
+    genderFit: "male",
+    roleKeywords: ["مراقب", "جندي", "حارس", "كشاف", "رحالة", "استطلاع"],
+    frontTemplate: (c, a, m) => `Weatherproof ${c} hip-length field parka with drawstring waist, matte zip placket and ${a}, layered wool sweater underneath, dark insulated boots${m}`,
+    backTemplate: (c) => `Clean ${c} hooded parka rear with flat folded hood, fishtail hem split and reinforced seams`,
+    materialsAr: (l) => `قماش مقاوم للمطر ${l}، بطانة داخلية دافئة، وحبال شد قطنية`,
+  },
+  {
+    category: "blazer-coat",
+    labelAr: "بليزر طويل مفصّل للنساء",
+    genderFit: "female",
+    roleKeywords: ["صحفية", "مراسلة", "محامية", "محققة", "قائدة", "بطلة", "مديرة"],
+    frontTemplate: (c, a, m) => `Modest longline ${c} structured blazer coat worn open over a high-neck blouse and ${a}, belted high-waist wide trousers, practical low-heel ankle boots${m}`,
+    backTemplate: (c, a) => `Streamlined long ${c} tailored blazer back falling to mid-thigh with center vent and subtle waist darting, ${a}`,
+    materialsAr: (l) => `كريب صوفي متماسك ${l}، بلوزة قطنية ساترة، وحقيبة كتف جلدية`,
+  },
+  {
+    category: "long-cardigan",
+    labelAr: "كارديغان طويل بأزرار وطبقات",
+    genderFit: "female",
+    roleKeywords: ["أمينة", "أرشيف", "باحثة", "كاتبة", "طبيبة", "معلمة", "أستاذة", "محاسبة"],
+    frontTemplate: (c, a, m) => `Modest knee-length ${c} knitted trench cardigan layered over a crisp tucked high-collar shirt and ${a}, pleated midi skirt or relaxed wide-leg trousers, flat oxford shoes${m}`,
+    backTemplate: (c) => `Softly draped ${c} knit cardigan rear with ribbed cuffs, waist sash tie, and flowing modest lower silhouette`,
+    materialsAr: (l) => `صوف ناعم محبوك ${l}، قميص قطني فاتح، وأزرار خشبية مطفأة`,
+  },
+  {
+    category: "tunic-vest",
+    labelAr: "صديرية عملية فوق تونيك طويل",
+    genderFit: "female",
+    roleKeywords: ["مهندسة", "حرفية", "مقاتلة", "صانعة", "فنية", "رحالة", "استطلاع"],
+    frontTemplate: (c, a, m) => `Modest mid-thigh ${c} structured vest worn over a loose long-sleeve linen tunic with ${a}, leather utility crossbody strap, full-length tapered cargo trousers, sturdy boots${m}`,
+    backTemplate: (c, a) => `Practical ${c} utility vest back with small buckle cinch over flowing tunic hem, ${a}`,
+    materialsAr: (l) => `كتان ثقيل وقماش متين ${l}، حزام جلدي عملي، وحذاء ميداني`,
+  },
+  {
+    category: "flowing-overcoat",
+    labelAr: "معطف كلاسيكي ناعم بحزام",
+    genderFit: "female",
+    roleKeywords: ["سيدة", "أميرة", "دبلوماسية", "مستشارة", "مريضة", "شخصية"],
+    frontTemplate: (c, a, m) => `Elegant modest calf-length ${c} belted wool overcoat with rounded shawl collar and ${a}, long sleeves covering wrists, full-length tailored trousers, modest leather boots${m}`,
+    backTemplate: (c) => `Graceful ${c} wrap overcoat rear with wide waist tie sash and flared modest pleated hem`,
+    materialsAr: (l) => `جوخ صوفي ناعم ${l}، حزام قماشي عريض، وحواف مطرزة بهدوء`,
+  },
+  {
+    category: "scholar-robe",
+    labelAr: "رداء باحث/أكاديمي بطبقات",
+    genderFit: "any",
+    roleKeywords: ["عالم", "فيلسوف", "قاض", "حكيم", "مكتبي", "أرشيف", "كيميائي"],
+    frontTemplate: (c, a, m) => `Layered modest ${c} scholar coat-robe with wide mandarin collar and ${a}, woven sash belt holding notebook satchel, full-length straight trousers, soft leather shoes${m}`,
+    backTemplate: (c) => `Flowing ${c} scholar robe rear with double box-pleat along shoulder yoke and clean long hem`,
+    materialsAr: (l) => `كتان منسوج ثقيل ${l}، ياقة مرتفعة، وحزام قماشي`,
+  },
+  {
+    category: "hooded-cloak",
+    labelAr: "عباءة سفر عملية بقبعة",
+    genderFit: "any",
+    roleKeywords: ["مسافر", "منفي", "هارب", "ساحر", "متجول", "حارس", "مخادع"],
+    frontTemplate: (c, a, m) => `Layered travel outfit featuring a practical ${c} short hooded shoulder cloak clasped with ${a} over a high-neck long-sleeve tunic, belted trousers, worn travel boots${m}`,
+    backTemplate: (c) => `Sweeping ${c} travel cloak rear draped smoothly over upper back and tunic, structured shoulder clasp`,
+    materialsAr: (l) => `صوف سفر كثيف ${l}، مشبك معدني مطفأ، وجلد مدبوغ`,
+  },
+];
+
 export function defaultVisualForEntityType(
   project: StudioProject,
   entityType: CharacterEntityType,
   name: string,
   roleHint?: string,
   indexSeed = 0,
+  explicitGender?: CharacterGender,
 ): CharacterEntry["visualFixed"] {
   const isBw = project.styleProfile.id === "style-manga-bw-screentone";
   const isHatchling = /فرخ|صغير|hatchling|young|baby/.test(`${name} ${roleHint || ""}`.toLowerCase());
@@ -274,61 +463,90 @@ export function defaultVisualForEntityType(
     };
   }
 
+  const gender = inferCharacterGender(name, roleHint, explicitGender);
+  const castPalette = DISTINCT_CAST_PALETTES[Math.abs(indexSeed) % DISTINCT_CAST_PALETTES.length];
   const paletteDefault = isBw
-    ? "Crisp black ink coat, stark white shirt highlights, monochrome halftone grey"
-    : project.styleProfile.colorPaletteDesc
-      ? `${project.styleProfile.colorPaletteDesc.split(",")[0]?.trim() || "Deep midnight indigo"} and crisp slate accent`
-      : "Midnight indigo, charcoal slate, subtle warm gold rim highlight";
+    ? `Crisp black ink ${castPalette.id.replace("-", " ")} tonal split, stark white shirt highlights, monochrome halftone grey`
+    : `${castPalette.colorNameEn} (${castPalette.hex}) dominant garment with ${castPalette.accentEn} and neutral slate shadows`;
 
-  const hairOptions = [
+  const maleHairOptions = [
     "tousled jet-black short hair with uneven windswept front bangs",
-    "sleek dark chestnut hair tied in a low knot with loose temple strands",
-    "angular silver-ash hair swept cleanly back at the temples",
-    "long midnight-indigo hair parted sharply on the left side",
+    "angular silver-ash short hair swept cleanly back at the temples",
     "cropped wavy warm-auburn hair with textured side layers",
     "medium slate-gray hair with asymmetrical bangs covering one brow",
     "curly dark espresso hair with defined undercut at the nape",
-    "straight dark teal-black shoulder-length hair tucked behind ears",
+    "neatly parted dark chestnut short hair with side-swept temple fringe",
+    "spiky charcoal-black hair trimmed tight around the ears",
   ];
-  const eyeOptions = [
-    "sharp narrowed amber-gold eyes, sculpted angular jawline, high nose bridge",
-    "round expressive emerald-green eyes, softer oval face, arched brows",
-    "cool hooded steel-blue eyes, lean rectangular face, calm flat mouth line",
-    "intense deep crimson-brown eyes, broad determined chin, thick dark brows",
-    "tired sharp slate-gray eyes with subtle under-eye shadows, narrow cheekbones",
-    "warm hazel-copper eyes behind thin wire-rim glasses, refined narrow jaw",
-    "piercing violet-indigo almond eyes, prominent cheekbones, crisp lip line",
-    "alert golden-olive eyes, rugged square jaw, weathered laugh lines",
+  const femaleHairOptions = [
+    "long dark chestnut hair tied neatly in a low bun with loose temple strands",
+    "shoulder-length straight jet-black hair tucked behind both ears",
+    "soft wavy espresso hair gathered into a modest low ponytail",
+    "sleek dark auburn bob hair framing the jawline neatly",
+    "braided midnight-indigo hair draped over one shoulder",
+    "softly layered warm-brown mid-back hair with light side bangs",
   ];
-  const ageBuildOptions = [
-    { age: "early 20s agile young adult", build: "tall lean athletic silhouette with broad shoulders" },
-    { age: "late 20s composed specialist", build: "medium slender upright posture with poised hands" },
-    { age: "mid 30s seasoned veteran", build: "broad sturdy muscular build with grounded stance" },
-    { age: "late teens sharp-eyed apprentice", build: "compact nimble slender frame with energetic posture" },
-    { age: "early 40s austere authority figure", build: "tall narrow imposing silhouette with rigid shoulders" },
-    { age: "mid 20s observant scholar", build: "slim slightly stooped bookish silhouette" },
+  const maleEyeOptions = [
+    "sharp narrowed amber-gold eyes, sculpted masculine square jawline, straight high nose bridge, thick dark brows",
+    "cool hooded steel-blue eyes, lean angular masculine face, calm flat mouth line, straight brows",
+    "intense deep crimson-brown eyes, broad determined chin, firm jaw, heavy brows",
+    "tired sharp slate-gray eyes with subtle under-eye shadows, defined cheekbones, crisp brow ridge",
+    "alert golden-olive eyes, rugged mature square jaw, faint laugh lines",
+    "warm hazel-copper eyes behind thin wire-rim glasses, lean rectangular jaw, composed brow",
+  ];
+  const femaleEyeOptions = [
+    "expressive almond emerald-green eyes with defined upper lashes, softer oval feminine jawline, neatly arched brows",
+    "warm hazel-amber rounded eyes, delicate tapered chin, gentle cheekbones, graceful curved brows",
+    "clear slate-blue eyes with crisp lashes, refined heart-shaped feminine face, poised calm lips",
+    "sharp dark-espresso almond eyes behind thin oval glasses, graceful narrow jaw, refined arched brows",
+    "soft violet-gray expressive eyes, smooth rounded cheekbones, subtle rosy lips, neat slender brows",
+    "keen honey-brown eyes, balanced oval feminine face, slender nose bridge, crisp upper lashes",
+  ];
+  const maleAgeBuildOptions = [
+    { age: "early 20s agile young man", build: "tall lean athletic male silhouette with broad shoulders and narrow waist" },
+    { age: "late 20s composed man", build: "medium upright masculine build with firm shoulders and poised hands" },
+    { age: "mid 30s seasoned veteran man", build: "broad sturdy muscular male build with grounded stance" },
+    { age: "early 40s austere authority man", build: "tall narrow imposing masculine silhouette with squared shoulders" },
+    { age: "late 50s older weathered man", build: "slightly stooped wiry male frame with seasoned posture" },
+    { age: "mid 20s observant male scholar", build: "slim bookish masculine frame with neat posture" },
+  ];
+  const femaleAgeBuildOptions = [
+    { age: "early 20s poised young woman", build: "slender graceful feminine silhouette with softer narrower shoulders" },
+    { age: "mid 20s sharp observant woman", build: "slim medium-height feminine build with poised upright posture" },
+    { age: "late 20s confident professional woman", build: "tall slender feminine silhouette with balanced shoulder-to-hip ratio" },
+    { age: "early 30s composed woman", build: "mature graceful feminine frame with calm steady posture" },
+    { age: "late teens bright apprentice woman", build: "petite nimble feminine frame with alert lively posture" },
   ];
   const marksOptions = [
     "faint diagonal nick across the outer left eyebrow",
     "small dark mole beneath the right lower eyelid",
     "clean thin-framed brass reading glasses and ink-stained fingertips",
     "subtle pale burn scar along the side of the neck",
-    "deep horizontal frown crease between the brows",
-    "weathered leather ear cuff and sharp angular cheekbones",
+    "faint expression crease between the brows",
+    "minimalist silver ear stud and defined cheekbones",
     "light freckles dusted lightly across the nose bridge",
-    "short healed cut scar on the right jawline",
+    "short healed scar along the outer jawline",
   ];
 
-  const pickedProfile = ageBuildOptions[(indexSeed * 3 + name.length) % ageBuildOptions.length];
-  const pickedHair = hairOptions[(indexSeed * 5 + name.length) % hairOptions.length];
-  const pickedEyes = eyeOptions[(indexSeed * 7 + name.length) % eyeOptions.length];
-  const pickedMark = marksOptions[(indexSeed * 11 + name.length) % marksOptions.length];
+  const isFemale = gender === "female";
+  const agePool = isFemale ? femaleAgeBuildOptions : maleAgeBuildOptions;
+  const hairPool = isFemale ? femaleHairOptions : maleHairOptions;
+  const eyePool = isFemale ? femaleEyeOptions : maleEyeOptions;
+  const pickedProfile = agePool[Math.abs(indexSeed * 3 + name.length) % agePool.length];
+  const pickedHair = hairPool[Math.abs(indexSeed * 5 + name.length) % hairPool.length];
+  const pickedEyes = eyePool[Math.abs(indexSeed * 7 + name.length) % eyePool.length];
+  const pickedMark = marksOptions[Math.abs(indexSeed * 11 + name.length) % marksOptions.length];
+
+  const isCombatRole = roleHint?.includes("مقاتل") || roleHint?.includes("حارس");
+  const buildFinal = isCombatRole
+    ? isFemale
+      ? "fit agile feminine athletic build with toned poise and balanced shoulders"
+      : "sturdy athletic masculine combat build with broad shoulders"
+    : pickedProfile.build;
 
   return {
     ageLook: pickedProfile.age,
-    build: roleHint?.includes("مقاتل") || roleHint?.includes("حارس")
-      ? "sturdy athletic combat build with broad shoulders"
-      : pickedProfile.build,
+    build: buildFinal,
     faceAndEyes: pickedEyes,
     hair: pickedHair,
     marks: pickedMark,
@@ -373,16 +591,68 @@ function defaultCharacterVisual(
   roleHint?: string,
   indexSeed = 0,
   explicitType?: CharacterEntityType,
+  explicitGender?: CharacterGender,
 ): CharacterEntry["visualFixed"] {
   const entityType = inferEntityType(name, roleHint, explicitType);
-  return defaultVisualForEntityType(project, entityType, name, roleHint, indexSeed);
+  return defaultVisualForEntityType(project, entityType, name, roleHint, indexSeed, explicitGender);
 }
 
-function defaultOutfitForCharacter(
+export function pickDistinctWardrobeAndPalette(
+  project: StudioProject,
+  character: CharacterEntry,
+  existingOutfits: OutfitVersion[] = project.outfits,
+  seedOffset = 0,
+): { template: WardrobeTemplate; palette: CastPalettePreset } {
+  const gender = inferCharacterGender(character.canonicalName, character.role, character.gender);
+  const roleLower = (character.role || "").toLowerCase();
+
+  const usedColors = new Set<string>();
+  const usedCategories = new Set<string>();
+  for (const o of existingOutfits) {
+    if (o.characterId === character.id) continue;
+    if (o.primaryColorHex) usedColors.add(o.primaryColorHex.toUpperCase());
+    if (o.garmentCategory) usedCategories.add(o.garmentCategory);
+  }
+  for (const c of project.characters) {
+    if (c.id === character.id) continue;
+    if (c.primaryColorHex) usedColors.add(c.primaryColorHex.toUpperCase());
+    if (c.primaryGarment) usedCategories.add(c.primaryGarment);
+  }
+
+  const genderPool = ROLE_WARDROBE_CATALOG.filter(
+    (t) => t.genderFit === gender || t.genderFit === "any",
+  );
+  const roleMatched = genderPool.filter((t) =>
+    t.roleKeywords.some((kw) => roleLower.includes(kw)),
+  );
+  const candidateTemplates = roleMatched.length > 0 ? roleMatched : genderPool;
+
+  const unusedTemplate = candidateTemplates.find((t) => !usedCategories.has(t.category))
+    || genderPool.find((t) => !usedCategories.has(t.category))
+    || candidateTemplates[Math.abs(seedOffset + character.canonicalName.length) % candidateTemplates.length];
+
+  const startIdx = Math.abs(seedOffset + project.characters.findIndex((c) => c.id === character.id) + character.canonicalName.length);
+  let chosenPalette: CastPalettePreset | undefined;
+  for (let i = 0; i < DISTINCT_CAST_PALETTES.length; i += 1) {
+    const p = DISTINCT_CAST_PALETTES[(startIdx + i) % DISTINCT_CAST_PALETTES.length];
+    if (!usedColors.has(p.hex.toUpperCase())) {
+      chosenPalette = p;
+      break;
+    }
+  }
+  if (!chosenPalette) {
+    chosenPalette = DISTINCT_CAST_PALETTES[startIdx % DISTINCT_CAST_PALETTES.length];
+  }
+
+  return { template: unusedTemplate, palette: chosenPalette };
+}
+
+export function defaultOutfitForCharacter(
   project: StudioProject,
   character: CharacterEntry,
   chapterNumber: number,
   outfitHint?: ExtractedOutfitInput,
+  existingOutfits: OutfitVersion[] = project.outfits,
 ): OutfitVersion {
   const isBw = project.styleProfile.id === "style-manga-bw-screentone";
   const entityType = inferEntityType(character.canonicalName, character.role, character.entityType, character.visualFixed.ageLook);
@@ -400,6 +670,8 @@ function defaultOutfitForCharacter(
       versionTag: `nat-v${chapterNumber}.0`,
       validFromChapter: outfitHint?.validFromChapter || Math.max(1, chapterNumber),
       validToChapter: null,
+      garmentCategory: `natural-${entityType}`,
+      primaryColorHex: "#1E1F24",
       frontDesc: surfaceDesc,
       backDesc: surfaceDesc,
       materialsAndColors:
@@ -412,37 +684,35 @@ function defaultOutfitForCharacter(
     };
   }
 
-  const styleMood = project.styleProfile.name || "Manhwa Webtoon";
-  const nameHash = (character.canonicalName || "char").split("").reduce((acc, c) => acc + c.charCodeAt(0), 0);
-  const outfitVariations = isBw
-    ? [
-        "Monochrome manga layered long trench coat over structured high-collar inner shirt, crisp halftone fabric folds, tactical utility belt, dark boots",
-        "Dark asymmetrical zip jacket with high ribbed collar, leather gauntlets, straight utility trousers, heavy combat boots",
-        "Classic double-breasted investigator overcoat with leather shoulder holster straps, dark trousers, steel-capped boots",
-        "Fitted tactical combat vest over reinforced long-sleeve combat shirt, cargo straps, rugged boots",
-      ]
-    : [
-        `Tailored high-collar midnight indigo trench coat over fitted dark inner tunic, gold-trim leather belt and tactical cuffs (${styleMood})`,
-        `Asymmetrical dark leather jacket with silver buckles, dark charcoal combat trousers, reinforced boots (${styleMood})`,
-        `Multi-layered investigator coat with high lapels, tactical harness straps, weathered leather gloves (${styleMood})`,
-        `Reinforced tactical overcoat with bronze clasps, fitted dark shirt, structured utility belt (${styleMood})`,
-      ];
-  const fallbackFront = outfitVariations[nameHash % outfitVariations.length];
+  const gender = inferCharacterGender(character.canonicalName, character.role, character.gender);
+  const { template, palette } = pickDistinctWardrobeAndPalette(project, character, existingOutfits);
+  const preferHijab = gender === "female" && project.contentGuardrails?.preferHijabForWomen === true;
+  const modestSuffix = preferHijab
+    ? ", paired with a matching modest headscarf/hijab neatly covering hair and neck"
+    : "";
+
+  const fallbackFront = isBw
+    ? `${template.frontTemplate("stark monochrome charcoal/slate", "clean white contrast seams", modestSuffix)} (crisp black ink halftone finish)`
+    : template.frontTemplate(palette.colorNameEn, palette.accentEn, modestSuffix);
+  const fallbackBack = template.backTemplate(
+    isBw ? "monochrome charcoal" : palette.colorNameEn,
+    isBw ? "crisp white contrast trim" : palette.accentEn,
+  );
 
   return {
     id: `out-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     characterId: character.id,
-    label: outfitHint?.label?.trim() || `الزي الأساسي — الفصل ${chapterNumber}`,
+    label: outfitHint?.label?.trim() || `${template.labelAr} — ${palette.labelAr.split(" ")[0]}`,
     versionTag: `out-v${chapterNumber}.0`,
     validFromChapter: outfitHint?.validFromChapter || Math.max(1, chapterNumber),
     validToChapter: null,
+    garmentCategory: outfitHint?.garmentCategory || template.category,
+    primaryColorHex: outfitHint?.primaryColorHex || palette.hex,
     frontDesc: outfitHint?.frontDesc?.trim() || fallbackFront,
-    backDesc:
-      outfitHint?.backDesc?.trim() ||
-      "Clean rear coat/jacket silhouette with structured shoulders and consistent trim",
+    backDesc: outfitHint?.backDesc?.trim() || fallbackBack,
     materialsAndColors:
       outfitHint?.materialsAndColors?.trim() ||
-      (isBw ? "حبر أسود صلب وتظليل شبكي رمادي" : "قماش داكن مطفأ، جلد معالج، وتفاصيل معدنية خفيفة"),
+      (isBw ? `حبر أسود صلب وتظليل شبكي رمادي (${template.labelAr})` : template.materialsAr(palette.labelAr)),
     conditionState: outfitHint?.conditionState?.trim() || "سليم وجاهز للمشهد",
   };
 }
@@ -488,12 +758,17 @@ export function mergeExtractedBible(
         incoming.entityType,
         `${incoming.visualFixed?.ageLook || ""} ${incoming.visualFixed?.build || ""}`,
       );
+      const resolvedGender =
+        resolvedEntityType === "human"
+          ? inferCharacterGender(cleanName, incoming.role, incoming.gender)
+          : undefined;
       const defaults = defaultCharacterVisual(
         prev,
         cleanName,
         incoming.role,
         nextCharacters.length + idx,
         resolvedEntityType,
+        resolvedGender,
       );
       const vf = incoming.visualFixed || {};
       const incomingAgeLooksHuman =
@@ -508,6 +783,7 @@ export function mergeExtractedBible(
           ? incoming.aliases.map((a) => a.trim()).filter(Boolean)
           : [],
         entityType: resolvedEntityType,
+        gender: resolvedGender,
         role: (incoming.role || (resolvedEntityType === "dragon" ? "تنين / كيان أسطوري" : resolvedEntityType === "spirit" ? "طيف / همس مظلم" : resolvedEntityType === "creature" ? "مخلوق / وحش" : "شخصية محورية")).trim(),
         externalGoal: (incoming.externalGoal || "").trim(),
         internalNeed: (incoming.internalNeed || "").trim(),
@@ -626,7 +902,7 @@ export function mergeExtractedBible(
     if (touched) stats.updatedCharacters += 1;
   });
 
-  // 2. Merge Outfits (and guarantee every character has at least 1 starter outfit)
+  // 2. Merge Outfits (and guarantee every character has at least 1 distinct starter outfit)
   const nextOutfits = [...prev.outfits];
   (payload.outfits || []).forEach((incomingOutfit) => {
     const owner = findMatchingCharacter(nextCharacters, incomingOutfit.characterName);
@@ -639,7 +915,10 @@ export function mergeExtractedBible(
         normalizeArabicEntityKey(o.label) === labelKey,
     );
     if (!dup) {
-      nextOutfits.push(defaultOutfitForCharacter(prev, owner, chapterNumber, incomingOutfit));
+      const created = defaultOutfitForCharacter(prev, owner, chapterNumber, incomingOutfit, nextOutfits);
+      if (!owner.primaryGarment && created.garmentCategory) owner.primaryGarment = created.garmentCategory;
+      if (!owner.primaryColorHex && created.primaryColorHex) owner.primaryColorHex = created.primaryColorHex;
+      nextOutfits.push(created);
       stats.addedOutfits += 1;
     }
   });
@@ -647,52 +926,79 @@ export function mergeExtractedBible(
   nextCharacters.forEach((char) => {
     const hasOutfit = nextOutfits.some((o) => o.characterId === char.id);
     if (!hasOutfit) {
-      nextOutfits.push(defaultOutfitForCharacter(prev, char, chapterNumber));
+      const created = defaultOutfitForCharacter(prev, char, chapterNumber, undefined, nextOutfits);
+      if (!char.primaryGarment && created.garmentCategory) char.primaryGarment = created.garmentCategory;
+      if (!char.primaryColorHex && created.primaryColorHex) char.primaryColorHex = created.primaryColorHex;
+      nextOutfits.push(created);
       stats.addedOutfits += 1;
     }
   });
 
-  // 3. Merge Environments
+  // 3. Merge Environments (with deep spatial, directional, and movement enrichment)
   const nextEnvironments = [...prev.environments];
   (payload.environments || []).forEach((incomingEnv) => {
     const cleanName = (incomingEnv.name || "").trim();
     if (!cleanName || cleanName.length < 2) return;
     const envKey = normalizeArabicEntityKey(cleanName);
     if (!envKey || envKey === "موقع غير محدد") return;
-    const exists = nextEnvironments.some((e) => {
+    const targetIdx = nextEnvironments.findIndex((e) => {
       const ek = normalizeArabicEntityKey(e.name);
       return ek === envKey || (ek.length >= 6 && envKey.includes(ek)) || (envKey.length >= 6 && ek.includes(envKey));
     });
-    if (!exists) {
-      nextEnvironments.push({
+    const normalizedZones =
+      incomingEnv.spatialZones &&
+      (incomingEnv.spatialZones.foreground || incomingEnv.spatialZones.midground || incomingEnv.spatialZones.background)
+        ? {
+            foreground: incomingEnv.spatialZones.foreground?.trim() || "",
+            midground: incomingEnv.spatialZones.midground?.trim() || "",
+            background: incomingEnv.spatialZones.background?.trim() || "",
+          }
+        : undefined;
+
+    if (targetIdx < 0) {
+      const baseEnv: EnvironmentEntry = {
         id: `env-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: cleanName,
         versionTag: `env-v${chapterNumber}.0`,
-        compassLayout:
-          incomingEnv.compassLayout?.trim() || "مدخل رئيسي أمامي وعمق معماري متدرج",
-        landmarks:
-          incomingEnv.landmarks?.trim() || `معالم ${cleanName} الأساسية المذكورة في المشهد`,
+        compassLayout: incomingEnv.compassLayout?.trim() || "",
+        landmarks: incomingEnv.landmarks?.trim() || "",
         lightingDefault:
           incomingEnv.lightingDefault?.trim() || "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
         weatherAndTime: incomingEnv.weatherAndTime?.trim() || "وفق توقيت المشهد",
         materialsAndPalette:
           incomingEnv.materialsAndPalette?.trim() || prev.styleProfile.colorPaletteDesc,
         stateChanges: incomingEnv.stateChanges?.trim() || `رُصد في الفصل ${chapterNumber}`,
+        spatialZones: normalizedZones,
+        movementPaths: incomingEnv.movementPaths?.trim() || undefined,
+        elevationAndScale: incomingEnv.elevationAndScale?.trim() || undefined,
+        sheetMode: "multi-angle-sheet",
         englishDesc: incomingEnv.englishDesc?.trim() || undefined,
         referenceUrl: null,
-      });
+      };
+      nextEnvironments.push(enrichEnvironmentDetailsLocally(baseEnv, prev));
       stats.addedEnvironments += 1;
-    } else if (incomingEnv.englishDesc?.trim()) {
-      const targetIdx = nextEnvironments.findIndex((e) => {
-        const ek = normalizeArabicEntityKey(e.name);
-        return ek === envKey || (ek.length >= 6 && envKey.includes(ek)) || (envKey.length >= 6 && ek.includes(envKey));
-      });
-      if (targetIdx >= 0 && !nextEnvironments[targetIdx].englishDesc) {
-        nextEnvironments[targetIdx] = {
-          ...nextEnvironments[targetIdx],
-          englishDesc: incomingEnv.englishDesc.trim(),
-        };
-      }
+    } else {
+      const cur = nextEnvironments[targetIdx];
+      const merged: EnvironmentEntry = {
+        ...cur,
+        compassLayout:
+          cur.compassLayout && cur.compassLayout !== "مدخل رئيسي أمامي وعمق معماري متدرج"
+            ? cur.compassLayout
+            : incomingEnv.compassLayout?.trim() || cur.compassLayout,
+        landmarks:
+          cur.landmarks && !cur.landmarks.startsWith("معالم ")
+            ? cur.landmarks
+            : incomingEnv.landmarks?.trim() || cur.landmarks,
+        spatialZones: {
+          foreground: cur.spatialZones?.foreground?.trim() || normalizedZones?.foreground || "",
+          midground: cur.spatialZones?.midground?.trim() || normalizedZones?.midground || "",
+          background: cur.spatialZones?.background?.trim() || normalizedZones?.background || "",
+        },
+        movementPaths: cur.movementPaths?.trim() || incomingEnv.movementPaths?.trim() || undefined,
+        elevationAndScale: cur.elevationAndScale?.trim() || incomingEnv.elevationAndScale?.trim() || undefined,
+        englishDesc: cur.englishDesc?.trim() || incomingEnv.englishDesc?.trim() || undefined,
+      };
+      nextEnvironments[targetIdx] = enrichEnvironmentDetailsLocally(merged, prev);
     }
   });
 
@@ -880,6 +1186,9 @@ export function extractBibleLocallyFromProject(
     for (const rawText of texts) {
       const parsed = parseComicScript(rawText);
       for (const pan of parsed.panels) {
+        if (pan.locationName?.trim()) {
+          registerEnv(pan.locationName);
+        }
         if (pan.shotType?.trim()) {
           registerMotionRule(pan.shotType, pan.cameraAngle, pan.actionLines.join(" ").slice(0, 70));
         }
@@ -1342,3 +1651,160 @@ export function buildBibleSyncRunLog(params: {
     note: `أُضيف: ${stats.addedCharacters} شخصيات، ${stats.addedOutfits} أزياء، ${stats.addedEnvironments} مواقع، ${stats.addedMotionRules} قواعد كاميرا، ${stats.addedFacts} حقائق.`,
   };
 }
+
+interface SpatialArchetypePreset {
+  compassLayout: string;
+  foreground: string;
+  midground: string;
+  background: string;
+  movementPaths: string;
+  elevationAndScale: string;
+  englishDesc: string;
+}
+
+function inferSpatialArchetype(envName: string, extraText: string): SpatialArchetypePreset {
+  const hay = `${envName} ${extraText}`.toLowerCase();
+  if (/محطة|قطار|رصيف|سكة|station|train|platform|railway/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: مدخل التذاكر والبوابة الحديدية | الوسط: الرصيف ومسار السكة المحوري | الشمال: نفق السكة المظلم | الشرق/الغرب: أعمدة فولاذية ومقاعد متقابلة",
+      foreground: "بلاط رصيف مشروخ بحافة تحذير متآكلة ومسامير سكة صدئة في أسفل الكادر",
+      midground: "أعمدة حديدية مبرشمة، لوحة مواعيد معلّقة، وممر ضيق يمتد بمحاذاة الرصيف",
+      background: "قوس نفق خرساني غائر في الضباب وسقف زجاجي مكسور ينفذ منه ضوء مائل",
+      movementPaths: "محور حركة طولي على امتداد الرصيف (شمال-جنوب) مع مخرج طوارئ شرقي وممرين متقاطعين تحت القوس",
+      elevationAndScale: "سقف مقبب بارتفاع 9 أمتار مع انخفاض حوض السكة 1.4 متر تحت حافة الرصيف",
+      englishDesc: "Abandoned railway station concourse, cracked stone platform edge foreground, riveted iron pillars and hanging departure board midground, rusted sunken tracks leading into misty arched tunnel background",
+    };
+  }
+  if (/مختبر|ورشة|أجهزة|تجارب|lab|laboratory|workshop|alchemy/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: الباب المصفح ومدخل الممر | الوسط: طاولة التجارب المركزية وحاملات الزجاج | الشمال: جدار الخزائن والأنابيب النحاسية | الشرق/الغرب: نوافذ تهوية علوية ورفوف أدوات",
+      foreground: "أرضية حجرية داكنة مع أنابيب أرضية وأدوات قياس زجاجية على حافة المنضدة القريبة",
+      midground: "طاولة عمل عريضة تتوسط الفضاء تحيط بها أجهزة تقطير نحاسية ورفوف مخطوطات",
+      background: "جدار حجري مقوس تخترقه مواسير بخار ولوحة صمامات، وممر جانبي نصف مضاء",
+      movementPaths: "ممر دائري ضيق حول الطاولة المركزية يقود إلى الباب الجنوبي وباب مخزن جانبي شمالاً",
+      elevationAndScale: "غرفة حجرية مغلقة بسقف مرتفع 4.5 أمتار تتدلى منه سلاسل ومصابيح نحاسية",
+      englishDesc: "Shadowy alchemical workshop interior, stone floor cables foreground, central copper-and-glass apparatus workbench midground, vaulted masonry arches and pipe wall background",
+    };
+  }
+  if (/أرشيف|مكتبة|سجل|مخطوط|archive|library|vault/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: البوابة الخشبية الثقيلة ومكتب الأمين | الوسط: ممرات الخزائن الطولية والمصباح المعلق | الشمال: خزنة المخطوطات السرية | الشرق/الغرب: سلالم منزلقة وشرفة علوية",
+      foreground: "مكتب خشبي داكن متراكم عليه لفائف وخاتم حبر مع أرضية باركيه قديمة",
+      midground: "صفوف متوازية من رفوف الأرشيف الشاهقة تصنع ممرًا منظوريًا ضيقًا في الوسط",
+      background: "رواق علوي بدرابزين حديدي ونافذة زجاجية غائرة خلف بوابة الخزنة",
+      movementPaths: "ممر مركزي مستقيم بين الأرفف مع ممرات عرضية ضيقة وسلم معدني يصعد للشرفة الشرقية",
+      elevationAndScale: "قاعة مزدوجة الارتفاع (7 أمتار) ذات طابق ميزانين محيطي وأرفف ممتدة حتى السقف",
+      englishDesc: "Towering dark-wood archive hall, ledger desk and stacked scrolls foreground, narrow corridor of floor-to-ceiling bookshelves midground, iron mezzanine balcony and arched vault background",
+    };
+  }
+  if (/مرصد|برج|سطح|قبة|observatory|tower|rooftop|dome/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: درج الصعود اللولبي | الوسط: منصة الرصد الدائرية والتلسكوب النحاسي | الشمال: الحافة المطلة على المدينة والوادي | الشرق/الغرب: أعمدة متصدعة وسور حجري منخفض",
+      foreground: "درابزين حجري متشقق وأرضية مرصعة بدوائر رصد فلكية محفورة",
+      midground: "جهاز الرصد المركزي وأعمدة قوسية تحيط بالمنصة المفتوحة",
+      background: "قبة مفتوحة جزئيًا تكشف سماء ليلية عالية وخط أفق المدينة المتدرج",
+      movementPaths: "دخول من الدرج اللولبي الجنوبي إلى محيط المنصة الدائرية مع ممر مكشوف نحو الشرفة الشمالية",
+      elevationAndScale: "منصة مرتفعة مفتوحة للسماء بارتفاع قبة 11 مترًا وإطلالة سحيقة على المحيط",
+      englishDesc: "Elevated stone observatory terrace, engraved brass compass floor foreground, cracked stone pillars and bronze astronomical rig midground, shattered dome opening onto deep night skyline background",
+    };
+  }
+  if (/جسر|قنطرة|معبر|bridge|overpass|viaduct/.test(hay)) {
+    return {
+      compassLayout: "الشرق والغرب: طرفا العبور المربوطان بالضفتين | الوسط: قوس الجسر المكشوف وفوانيس الحافة | الأسفل: هاوية نهرية أو وادٍ ضبابي عميق",
+      foreground: "حجر الرصف المبلل وحافة السور الحجري المكسور في مقدمة الكادر",
+      midground: "امتداد ممر الجسر المكشوف وصف الفوانيس الحديدية المتباعدة بإيقاع منتظم",
+      background: "بوابة القلعة أو أبراج الضفة المقابلة الغارقة في الضباب البعيد",
+      movementPaths: "خط حركة مستقيم حرج (شرق-غرب) مع بروز جانبي عند الأعمدة للاحتماء",
+      elevationAndScale: "جسر حجري طويل بعرض 5 أمتار يرتفع فوق هاوية بعمق شاهق",
+      englishDesc: "Suspended ancient stone bridge, rain-slicked cobblestones and low parapet foreground, row of iron lanterns along narrow crossing midground, mist-shrouded fortress gatehouse on far bank background",
+    };
+  }
+  if (/سوق|شارع|حي|ميناء|زقاق|market|street|alley|harbor|port/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: مدخل الشارع الرئيسي | الوسط: ساحة الأكشاك المتقابلة وممر العربات | الشمال: تقاطع الأزقة الضيقة والدرج الحجري | الشرق/الغرب: واجهات حجرية وشرفات خشبية متدلية",
+      foreground: "حجارة رصف مبللة وبرك مياه تعكس ضوء الفوانيس عند أسفل الكادر",
+      midground: "أكشاك خشبية بأقمشة مظللة وأقواس حجرية تحدد عرض الممر الرئيسي",
+      background: "زقاق صاعد متعرج وأسطح متدرجة مع فوانيس متباعدة في العمق",
+      movementPaths: "شارع عرضي رئيسي تتفرع منه ثلاثة أزقة ضيقة جانبية ودرج حجري يربط بالمستوى العلوي",
+      elevationAndScale: "ممر حضري بعرض 6 أمتار تحفه واجهات من طابقين إلى ثلاثة طوابق",
+      englishDesc: "Atmospheric cobbled district alley, wet stone pavement and lantern reflections foreground, timber awnings and arched masonry storefronts midground, winding stepped passage and tiered rooftops background",
+    };
+  }
+  if (/نفق|كهف|سرداب|مغارة|tunnel|cave|crypt|cavern/.test(hay)) {
+    return {
+      compassLayout: "الجنوب: فتحة الانحدار الضيقة | الوسط: الصالة الصخرية المشقوقة والدعامات الخشبية | الشمال: ممر متشعب غارق في الظلمة | الأسفل: صدع أرضي أو مجرى ماء",
+      foreground: "صخور متكسرة وحافة صدع أرضي داكن في أسفل المنظور",
+      midground: "دعامات خشبية متآكلة وأعمدة صخرية تحدد ممر الصدام الضيق",
+      background: "تفرع نفق بعيد يبتلعه الظلام مع بصيص ضوء بارد أو جمر خافت",
+      movementPaths: "مسار متعرج محصور بين الجدران الصخرية ينفتح على مفترق ممرين في الشمال",
+      elevationAndScale: "تجويف صخري متغير الارتفاع (3 إلى 8 أمتار) بسقف صخري غير منتظم",
+      englishDesc: "Jagged subterranean cavern passage, fractured basalt rock floor foreground, weathered timber bracing and rocky pillars midground, branching shadowed tunnel depths background",
+    };
+  }
+  return {
+    compassLayout: `الجنوب: المدخل الرئيسي لـ«${envName}» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية`,
+    foreground: `تفاصيل أرضية وملمس مقدمة «${envName}» القريبة من الكاميرا`,
+    midground: `الكتلة المعمارية الوسطى ونقطة المواجهة داخل «${envName}»`,
+    background: `المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«${envName}»`,
+    movementPaths: "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+    elevationAndScale: "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+    englishDesc: `Architectural manhwa setting for ${envName}, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people`,
+  };
+}
+
+/**
+ * Enriches a single EnvironmentEntry deterministically without overwriting existing user edits.
+ */
+export function enrichEnvironmentDetailsLocally(
+  env: EnvironmentEntry,
+  project?: Pick<StudioProject, "chapters" | "discovery" | "styleProfile">,
+): EnvironmentEntry {
+  const chapterTextHints: string[] = [];
+  if (project?.chapters) {
+    const normEnv = normalizeArabicEntityKey(env.name);
+    for (const ch of project.chapters) {
+      for (const s of ch.plan?.scenes || []) {
+        const sn = normalizeArabicEntityKey(s.locationName || "");
+        if (sn && (sn === normEnv || sn.includes(normEnv) || normEnv.includes(sn))) {
+          chapterTextHints.push(`${s.locationName} ${s.conflict}`);
+        }
+      }
+      for (const p of ch.panels || []) {
+        if (p.environmentId === env.id) {
+          chapterTextHints.push(`${p.action} ${p.blockingAxis}`);
+        }
+      }
+    }
+  }
+
+  const preset = inferSpatialArchetype(
+    env.name,
+    `${env.landmarks || ""} ${env.compassLayout || ""} ${env.materialsAndPalette || ""} ${chapterTextHints.join(" ")}`,
+  );
+
+  const isGenericCompass =
+    !env.compassLayout?.trim() ||
+    env.compassLayout.trim() === "مدخل رئيسي أمامي وعمق معماري متدرج";
+  const isGenericLandmarks =
+    !env.landmarks?.trim() || env.landmarks.trim().startsWith("معالم «") || env.landmarks.trim().startsWith("معالم ");
+
+  const nextForeground = env.spatialZones?.foreground?.trim() || preset.foreground;
+  const nextMidground = env.spatialZones?.midground?.trim() || preset.midground;
+  const nextBackground = env.spatialZones?.background?.trim() || preset.background;
+
+  return {
+    ...env,
+    compassLayout: isGenericCompass ? preset.compassLayout : env.compassLayout.trim(),
+    landmarks: isGenericLandmarks ? `${nextMidground}؛ ${nextBackground}` : env.landmarks.trim(),
+    spatialZones: {
+      foreground: nextForeground,
+      midground: nextMidground,
+      background: nextBackground,
+    },
+    movementPaths: env.movementPaths?.trim() || preset.movementPaths,
+    elevationAndScale: env.elevationAndScale?.trim() || preset.elevationAndScale,
+    sheetMode: env.sheetMode || "multi-angle-sheet",
+    englishDesc: env.englishDesc?.trim() || preset.englishDesc,
+  };
+}
+

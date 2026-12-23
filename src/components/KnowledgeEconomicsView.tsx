@@ -22,17 +22,20 @@ import {
 } from "../lib/knowledgeRag";
 import { buildManhwaCraftRagPack } from "../lib/manhwaCraftRag";
 import { buildMegaLegalCorpus, RAG_DOMAIN_META } from "../lib/megaLegalCorpus";
+import { resolveWorkCollection } from "../lib/ragCollections";
 import type {
   DependencyLicenseEntry,
   KnowledgeWork,
   ModelRun,
   ProviderDescriptor,
+  RagCollection,
   RagDomain,
   RightsStatus,
   StudioProject,
   TakedownReport,
 } from "../types/studio";
 import { RagFusionLab } from "./RagFusionLab";
+import { RagInspectorPanel } from "./RagInspectorPanel";
 
 interface KnowledgeEconomicsViewProps {
   project: StudioProject;
@@ -41,7 +44,7 @@ interface KnowledgeEconomicsViewProps {
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
-type LibSubTab = "rights" | "fusion" | "models" | "licenses" | "economics";
+type LibSubTab = "inspector" | "rights" | "fusion" | "models" | "licenses" | "economics";
 
 const RIGHTS_LABEL: Record<RightsStatus, string> = {
   approved: "معتمد",
@@ -76,7 +79,8 @@ export function KnowledgeEconomicsView({
   onAddRun,
   onNotify,
 }: KnowledgeEconomicsViewProps) {
-  const [subTab, setSubTab] = useState<LibSubTab>("rights");
+  const [subTab, setSubTab] = useState<LibSubTab>("inspector");
+  const [inspectorCollection, setInspectorCollection] = useState<RagCollection>("drawing");
   const [searchQuery, setSearchQuery] = useState("");
   const [showQuarantined, setShowQuarantined] = useState(true);
   const [assetFilter, setAssetFilter] = useState<"all" | "text" | "reference" | "image" | "fusion">("all");
@@ -660,7 +664,7 @@ export function KnowledgeEconomicsView({
     }
   };
 
-  const handleUpdateRights = (id: string, status: RightsStatus) => {
+  const handleUpdateRights = async (id: string, status: RightsStatus) => {
     if (status === "approved") {
       const target = project.knowledgeLibrary.find((k) => k.id === id);
       if (target) {
@@ -668,6 +672,39 @@ export function KnowledgeEconomicsView({
         if (blockers.length > 0) {
           onNotify(`لا يمكن اعتماد المادة قبل معالجة النواقص: ${blockers.join(" • ")}`, true);
           return;
+        }
+        if (target.filePath) {
+          try {
+            const resp = await fetch("/api/rag/approve", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                work: target,
+                projectId: project.id,
+                library: project.knowledgeLibrary,
+                reviewerName: "مراجعة المالك",
+              }),
+            });
+            const json = await resp.json();
+            if (!resp.ok || !json.work) {
+              onNotify(json.error || "تعذّر اعتماد المادة وفهرسة مقاطعها.", true);
+              return;
+            }
+            const approvedWork = json.work as KnowledgeWork;
+            onUpdateProject((prev) => ({
+              ...prev,
+              knowledgeLibrary: prev.knowledgeLibrary.map((k) =>
+                k.id === id ? approvedWork : k,
+              ),
+            }));
+            onNotify(
+              `حُدّثت حالة المصدر إلى «${RIGHTS_LABEL.approved}» (${approvedWork.chunksCount ?? 0} مقطعًا مفهرسًا).`,
+            );
+            return;
+          } catch {
+            onNotify("تعذّر الاتصال بالخادم لاعتماد المادة وفهرسة مقاطعها.", true);
+            return;
+          }
         }
       }
     }
@@ -844,12 +881,21 @@ export function KnowledgeEconomicsView({
         <div className="flex items-center gap-1 p-1 bg-subtle rounded-lg overflow-x-auto">
           <button
             type="button"
+            onClick={() => setSubTab("inspector")}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md cursor-pointer whitespace-nowrap ${
+              subTab === "inspector" ? "bg-accent text-white dark:text-slate-950 shadow-sm" : "text-accent hover:bg-sheet/70"
+            }`}
+          >
+            المجموعات الـ6 وفحص RAG
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab("rights")}
             className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
               subTab === "rights" ? "bg-sheet text-ink shadow-sm" : "text-muted hover:text-ink"
             }`}
           >
-            المكتبة الشاملة والـ RAG
+            الأرشيف القديم والتراخيص
           </button>
           <button
             type="button"
@@ -891,12 +937,26 @@ export function KnowledgeEconomicsView({
         </div>
       </div>
 
+      {/* -1. 6-COLLECTION RAG ENGINE & INSPECTOR */}
+      {subTab === "inspector" && (
+        <RagInspectorPanel
+          project={project}
+          onUpdateProject={onUpdateProject}
+          onNotify={onNotify}
+          initialCollection={inspectorCollection}
+        />
+      )}
+
       {/* 0. CROSS-DOMAIN RAG FUSION LAB (INNOVATION TAB) */}
       {subTab === "fusion" && (
         <RagFusionLab
           project={project}
           onUpdateProject={onUpdateProject}
           onNotify={onNotify}
+          onOpenInInspector={(work) => {
+            setInspectorCollection(resolveWorkCollection(work));
+            setSubTab("inspector");
+          }}
         />
       )}
 
@@ -1660,11 +1720,11 @@ export function KnowledgeEconomicsView({
                       <div className="space-y-1.5 pt-1">
                         <span className="text-[11px] font-medium text-muted">اختر النموذج المفضل:</span>
                         <div className="flex flex-wrap gap-1.5">
-                          {p.availableModels.map((m) => {
+                          {Array.from(new Set(p.availableModels)).map((m) => {
                             const activeModel = isSelected && currentChosenModel === m;
                             return (
                               <button
-                                key={m}
+                                key={`${p.id}-${m}`}
                                 type="button"
                                 onClick={() => {
                                   if (p.kind === "text") {

@@ -133,6 +133,9 @@ export function getApprovalBlockers(w: KnowledgeWork): string[] {
     blockers.push("تم سحب أو إزالة الترخيص");
     return blockers;
   }
+  if (w.ocrNeedsReview) {
+    blockers.push("ملف مصوّر/ممسوح ضوئيًا (OCR) يحتاج مراجعة يدوية للنص قبل الفهرسة والاسترجاع");
+  }
   if (isLegacyNasaWork(w)) {
     blockers.push("مصدر NASA قديم مستبعد");
   }
@@ -140,31 +143,39 @@ export function getApprovalBlockers(w: KnowledgeWork): string[] {
     blockers.push("تعارض مع رابط المصدر (العنوان/المؤلف لا يطابق السجل)");
   } else if (w.verificationStatus === "copyrighted") {
     blockers.push("مادة محمية بحقوق نشر نشطة");
-  } else if (w.verificationStatus !== "verified") {
-    blockers.push("المصدر غير متحقق منه بعد");
   }
-  if (!isDirectSourceUrl(w.sourceUrl)) {
-    blockers.push("رابط المصدر مفقود أو رابط بحث/رخصة غير مباشر");
+
+  const isInternalOrSeries =
+    w.originType === "internal_authored" || w.originType === "series_bible";
+
+  if (!isInternalOrSeries) {
+    if (w.verificationStatus !== "verified") {
+      blockers.push("المصدر غير متحقق منه بعد");
+    }
+    if (!isDirectSourceUrl(w.sourceUrl)) {
+      blockers.push("رابط المصدر مفقود أو رابط بحث/رخصة غير مباشر");
+    }
+    if (!w.licenseUrl || !w.licenseUrl.trim()) {
+      blockers.push("رابط نص الرخصة مفقود");
+    }
+    if (/\bcc\s*by\b/i.test(w.licenseName || "") && !w.requiredAttribution?.trim()) {
+      blockers.push("نص النسبة المطلوب لترخيص CC BY مفقود");
+    }
+    if (w.usPublicDomainStatus === "copyrighted" || w.jordanPublicDomainStatus === "copyrighted") {
+      blockers.push("محمي بحقوق النشر في الأردن أو الولايات المتحدة");
+    } else if (
+      w.usPublicDomainStatus === "uncertain" ||
+      w.jordanPublicDomainStatus === "uncertain"
+    ) {
+      blockers.push("حالة الملك العام غير مؤكدة في الأردن أو الولايات المتحدة");
+    }
   }
-  if (!w.licenseUrl || !w.licenseUrl.trim()) {
-    blockers.push("رابط نص الرخصة مفقود");
-  }
-  if (/\bcc\s*by\b/i.test(w.licenseName || "") && !w.requiredAttribution?.trim()) {
-    blockers.push("نص النسبة المطلوب لترخيص CC BY مفقود");
-  }
-  if (w.usPublicDomainStatus === "copyrighted" || w.jordanPublicDomainStatus === "copyrighted") {
-    blockers.push("محمي بحقوق النشر في الأردن أو الولايات المتحدة");
-  } else if (
-    w.usPublicDomainStatus === "uncertain" ||
-    w.jordanPublicDomainStatus === "uncertain"
-  ) {
-    blockers.push("حالة الملك العام غير مؤكدة في الأردن أو الولايات المتحدة");
-  }
+
   if (!w.hasFullText && !w.imageDataUrl) {
     blockers.push("لا يوجد ملف نصي كامل أو صورة مخزّنة محليًا (وصف فقط)");
   }
   if (!isValidRealSha256(w.sha256)) {
-    blockers.push("لا توجد بصمة SHA-256 حقيقية محسوبة من بايتات ملف منزّل");
+    blockers.push("لا توجد بصمة SHA-256 حقيقية محسوبة من بايتات ملف محلي");
   }
   return blockers;
 }
