@@ -27,7 +27,9 @@ import {
   buildRichEnvironmentVisualCue,
   matchMotionRuleForPanel,
   resolveTurnaroundAngleLabel,
+  translateArabicVisualCues,
 } from "./motionLibrary";
+import { parseClockTimeMinutes, resolveChapterArcContext } from "./arcChapterCausality";
 
 export interface ManhwaStylePreset extends StyleProfile {
   categoryAr: string;
@@ -252,6 +254,9 @@ export interface CompiledPromptBundle {
   openaiPayloadJson: string;
   resolvedEnvironmentAngle?: "establishing" | "reverse" | "depth";
   repeatedPoseWarning?: string;
+  mandatoryLandmarks?: string[];
+  outfitLockSummary?: string;
+  physicsMode?: "grounded" | "world-allows-float" | "scene-intentional-float";
 }
 
 export interface PoseAnatomyLockResult {
@@ -356,6 +361,337 @@ export function buildPoseAnatomyLock(
     compactPoseCue,
     anatomyNegatives,
     repeatedPoseWarning,
+  };
+}
+
+/**
+ * Strips Project Gutenberg boilerplate, URLs, encoding notes, and non-visual
+ * metadata from RAG snippets so only pure art/lighting/composition cues enter
+ * the image generation prompt.
+ */
+export function sanitizeRagSnippetForImagePrompt(raw: string): string {
+  if (!raw) return "";
+  let cleaned = raw
+    .replace(/https?:\/\/\S+|www\.\S+/gi, " ")
+    .replace(/[\w.-]*pgdp\.net\S*/gi, " ")
+    .replace(/\[?\s*this text uses utf-?8[^\]]*\]?/gi, " ")
+    .replace(/(?:e-?text|produced|prepared|transcribed|proofread(?:ing)?)\s+(?:by|team)[^.;\n]*/gi, " ")
+    .replace(/\bproject gutenberg\b[^.;\n]*/gi, " ")
+    .replace(/\bonline distributed proofreading\b[^.;\n]*/gi, " ")
+    .replace(/\btranscriber'?s? note\b[^.;\n]*/gi, " ")
+    .replace(/\bprofessor of fine art\b[^.;\n]*/gi, " ")
+    .replace(/\btranslated from the\b[^.;\n]*/gi, " ")
+    .replace(/\ba series of exercises in art structure\b[^.;\n]*/gi, " ")
+    .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g, " ")
+    .replace(/\(\s*[-:,.;·•]*\s*\)/g, " ")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (!cleaned) return "";
+  const visualCuePattern =
+    /\b(light|lighting|shadow|rim|contrast|notan|silhouette|perspective|depth|horizon|foreshort|composition|palette|value|tone|hue|line|ink|cel|shading|anatomy|pose|proportion|focal|vanishing|chiaroscuro|backlight|ambient|highlight|balance|framing)\b/i;
+
+  const clauses = cleaned
+    .split(/(?<=[.;|])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => /[a-zA-Z]{4,}/.test(s) && visualCuePattern.test(s))
+    .filter(
+      (s) =>
+        !/\b(gutenberg|pgdp|louise hope|suzanne|jonathan ingram|utf-8|copyright|edition|chapter|preface|appendix|acknowledg)\b/i.test(
+          s,
+        ),
+    );
+
+  return clauses.join("; ").replace(/\s{2,}/g, " ").trim();
+}
+
+const COLOR_MAP_AR_TO_EN: Array<[RegExp, string]> = [
+  [/كحلي|نيلي/, "midnight indigo"],
+  [/أسود|اسود|فحمي|أوبسيديان/, "black obsidian"],
+  [/رمادي/, "slate grey"],
+  [/زيتوني/, "olive"],
+  [/بني|جلدي|جملي/, "brown camel"],
+  [/بيج|كريمي|عاجي/, "warm cream beige"],
+  [/أبيض|ابيض/, "white"],
+  [/قرمزي|أحمر داكن|عنابي/, "crimson burgundy"],
+  [/أحمر|احمر/, "red"],
+  [/ذهبي|كهرماني/, "amber gold"],
+  [/أزرق|ازرق/, "blue"],
+  [/أخضر|اخضر|زمردي/, "emerald green"],
+  [/بنفسجي|أرجواني/, "purple"],
+  [/فضي/, "silver"],
+  [/نحاسي|برونزي/, "bronze"],
+];
+
+const ACCESSORY_SPECS: Array<{
+  pattern: RegExp;
+  labelEn: string;
+  placementEn: string;
+}> = [
+  {
+    pattern: /wrist\s?watch|\bwatch\b|ساعة\s*يد|ساعت[هـ]|ساعة/,
+    labelEn: "wristwatch",
+    placementEn: "EXACTLY 1 wristwatch on LEFT wrist only — RIGHT wrist bare of watches",
+  },
+  {
+    pattern: /\bglasses\b|spectacles|eyewear|نظار[ةه]/,
+    labelEn: "glasses",
+    placementEn: "EXACTLY 1 pair of glasses on face only",
+  },
+  {
+    pattern: /necklace|pendant|locket|قلاد[ةه]|عقد/,
+    labelEn: "necklace",
+    placementEn: "EXACTLY 1 necklace centered at collar",
+  },
+  {
+    pattern: /bracelet|bangle|سوار/,
+    labelEn: "bracelet",
+    placementEn: "EXACTLY 1 bracelet on one wrist only",
+  },
+  {
+    pattern: /\bbelt\b|حزام/,
+    labelEn: "belt",
+    placementEn: "EXACTLY 1 belt at waist only",
+  },
+  {
+    pattern: /badge|insignia|brooch|شارة|دبوس/,
+    labelEn: "badge",
+    placementEn: "EXACTLY 1 badge pinned on left chest only",
+  },
+  {
+    pattern: /backpack|satchel|messenger bag|حقيبة/,
+    labelEn: "bag",
+    placementEn: "EXACTLY 1 bag worn on single shoulder or back",
+  },
+  {
+    pattern: /lantern|فانوس/,
+    labelEn: "lantern",
+    placementEn: "EXACTLY 1 lantern in active hand only",
+  },
+  {
+    pattern: /sword|blade|dagger|سيف|خنجر/,
+    labelEn: "weapon",
+    placementEn: "EXACTLY 1 weapon (not duplicated in both hands and sheath)",
+  },
+];
+
+export interface OutfitAccessoryLockResult {
+  lockBlock: string;
+  compactCue: string;
+  negatives: string[];
+}
+
+export function buildOutfitAndAccessoryLock(
+  chars: CharacterEntry[],
+  pickOutfitForChar: (charId: string) => OutfitVersion | undefined,
+): OutfitAccessoryLockResult {
+  const humanChars = chars.filter(
+    (c) => inferEntityType(c.canonicalName, c.role, c.entityType, c.visualFixed.ageLook) === "human",
+  );
+  const negatives = [
+    "two watches",
+    "watch on both wrists",
+    "duplicate watch",
+    "duplicate accessories",
+    "double glasses",
+    "extra belt",
+    "duplicate necklace",
+    "changed outfit color",
+    "recolored coat",
+    "wrong clothing hue",
+    "mismatched sleeve color",
+    "swapped jacket color",
+  ];
+  if (humanChars.length === 0) {
+    return { lockBlock: "", compactCue: "", negatives };
+  }
+
+  const lines: string[] = [];
+  const compactParts: string[] = [];
+  for (const c of humanChars) {
+    const out = pickOutfitForChar(c.id);
+    const sourceText = `${out?.frontDesc || ""} ${out?.backDesc || ""} ${out?.label || ""} ${c.visualFixed.marks || ""}`;
+    const sourceLower = sourceText.toLowerCase();
+
+    const matchedColors: string[] = [];
+    for (const [rx, en] of COLOR_MAP_AR_TO_EN) {
+      if (rx.test(sourceLower) && !matchedColors.includes(en)) {
+        matchedColors.push(en);
+      }
+    }
+    const enColorMatches =
+      sourceLower.match(
+        /\b(midnight indigo|obsidian|indigo|navy|charcoal|black|slate|olive|camel|brown|beige|cream|ivory|white|crimson|burgundy|amber|gold|bronze|silver|emerald|teal|blue|green|red|purple|grey|gray|khaki)\b/g,
+      ) || [];
+    for (const m of enColorMatches) {
+      if (!matchedColors.includes(m)) matchedColors.push(m);
+    }
+    const colorSummary =
+      matchedColors.slice(0, 4).join(", ") || "exact garment colors from attached reference";
+
+    const accessoryRules: string[] = [];
+    for (const spec of ACCESSORY_SPECS) {
+      if (spec.pattern.test(sourceText)) {
+        accessoryRules.push(spec.placementEn);
+      }
+    }
+    if (accessoryRules.length === 0) {
+      accessoryRules.push("MAX 1 instance per accessory (no double watches, belts, glasses, or jewelry)");
+    }
+
+    lines.push(
+      `${c.canonicalName}: LOCK colors (${colorSummary}) — DO NOT recolor, shift hue, or alter sleeve/coat colors; ${accessoryRules.join("; ")}.`,
+    );
+    compactParts.push(
+      `${c.canonicalName} colors [${colorSummary}], ${accessoryRules.slice(0, 2).join(", ")}`,
+    );
+  }
+
+  return {
+    lockBlock: lines.join(" | "),
+    compactCue: clipForPrompt(
+      `Outfit & accessory lock (strict): ${compactParts.join("; ")}; never wear two watches or duplicate items.`,
+      250,
+    ),
+    negatives,
+  };
+}
+
+export type PhysicsMode = "grounded" | "world-allows-float" | "scene-intentional-float";
+
+export interface PhysicsGroundingLockResult {
+  mode: PhysicsMode;
+  intentionalFloatAllowed: boolean;
+  lockBlock: string;
+  compactCue: string;
+  negatives: string[];
+}
+
+const INTENTIONAL_FLOAT_PANEL_RX =
+  /يطفو|تطفو|تطفوان|طافٍ|طافية|يحلق|تحلق|طائر|طائرة|معلّق(?:ة)?\s+في\s+الهواء|معلق(?:ة)?\s+في\s+الهواء|تحريك\s+عن\s+بعد|جاذبية\s+منعدمة|انعدام\s+الجاذبية|سحر\s+الطفو|تعويذة|سقوط\s+بطيء|\b(float|floating|levitat(?:e|ing|ed|ion)|hover(?:ing|ed)?|flying|flight|zero[- ]gravity|anti[- ]gravity|low[- ]gravity|telekinesis|psychokinesis|airborne|mid[- ]air|magic(?:al)?\s+aura|spell\s+casting)\b/i;
+
+const INTENTIONAL_FLOAT_WORLD_RX =
+  /جزر\s+طائرة|جزيرة\s+طائرة|مدينة\s+طائرة|مدن\s+طائرة|قلاع\s+طائرة|قلعة\s+طائرة|أشياء\s+طائرة|اشياء\s+طائرة|عالم\s+طائر|سحر\s+الطفو|جاذبية\s+منعدمة|انعدام\s+الجاذبية|تحريك\s+عن\s+بعد|\b(floating\s+(?:island|city|cities|castle|tower|ruins|debris|objects?|books?)|flying\s+(?:island|city|ship|castle)|anti[- ]gravity|zero[- ]gravity|low[- ]gravity|levitation|telekinesis|sky[- ]island|celestial\s+realm)\b/i;
+
+export function buildPhysicsGroundingLock(
+  panel: StoryboardPanel,
+  project?: StudioProject,
+): PhysicsGroundingLockResult {
+  const panelText = `${panel.action || ""} ${panel.englishVisualPrompt || ""} ${panel.resultingState || ""} ${panel.handAndPropAction || ""} ${panel.scientificPrinciple || ""}`.toLowerCase();
+  const worldFactsText = (project?.worldFacts || [])
+    .filter((f) => f.status !== "deprecated")
+    .map((f) => `${f.category} ${f.fact}`)
+    .join(" ");
+  const worldText = `${project?.discovery?.worldTwist || ""} ${project?.discovery?.primaryGenre || ""} ${project?.discovery?.secondaryGenres || ""} ${worldFactsText}`.toLowerCase();
+
+  const panelRequestsFloat = INTENTIONAL_FLOAT_PANEL_RX.test(panelText);
+  const worldAllowsFloat = INTENTIONAL_FLOAT_WORLD_RX.test(worldText);
+  const hasBookOrPaper = /كتاب|دفتر|مذكرة|ورق|أوراق|ملف|book|notebook|paper|journal|scroll|file/.test(panelText);
+
+  if (panelRequestsFloat) {
+    return {
+      mode: "scene-intentional-float",
+      intentionalFloatAllowed: true,
+      lockBlock:
+        "STORY-AWARE PHYSICS (INTENTIONAL LEVITATION/FLIGHT ACTIVE): Floating, levitating, or airborne elements described in this scene ARE intentional story mechanics — render them clearly suspended at deliberate height with cohesive perspective, subtle air-wake/aura/energy cue if magical, and a softer drop shadow projected onto the surface below. Keep all NON-flying foreground props and boots solidly grounded with normal contact shadows. No clipping or interpenetration through solid geometry.",
+      compactCue:
+        "Story-aware physics: intentional floating/flight allowed in this scene with clear elevation & soft drop shadow below; keep non-flying props/feet grounded.",
+      negatives: [
+        "clipping through floor",
+        "interpenetrating solid objects",
+        "broken perspective shadow",
+      ],
+    };
+  }
+
+  if (worldAllowsFloat) {
+    const propClause = hasBookOrPaper
+      ? "Resting books and papers in non-magical foreground hands/tables sit flush with dark contact shadows."
+      : "Resting foreground props and standing feet sit flush on supporting surfaces with crisp dark contact shadows.";
+    return {
+      mode: "world-allows-float",
+      intentionalFloatAllowed: true,
+      lockBlock: `STORY-AWARE WORLD PHYSICS (FLOATING WORLD SETTING): Background architecture/islands/phenomena established as floating in this story's world rules remain naturally airborne with cohesive scale and atmospheric haze. ${propClause} No unintentional clipping or interpenetration.`,
+      compactCue:
+        "Story-aware physics: world-rule floating background structures allowed; foreground resting props/feet stay grounded with contact shadows.",
+      negatives: [
+        "clipping through floor",
+        "interpenetrating solid objects",
+        "missing foreground contact shadow",
+      ],
+    };
+  }
+
+  const propClause = hasBookOrPaper
+    ? "Books, papers, and props MUST rest completely flat on the floor/table/desk with zero air gap and crisp dark contact shadows beneath them, or be gripped firmly inside fingers."
+    : "Every resting prop, bag, lantern, weapon, chair, and debris piece MUST sit flush against its supporting surface with zero air gap and a dark cast contact shadow directly underneath.";
+
+  return {
+    mode: "grounded",
+    intentionalFloatAllowed: false,
+    lockBlock: `STRICT REAL-WORLD GRAVITY & CONTACT SHADOWS: ${propClause} All standing/kneeling boots, feet, and knees press firmly into the ground plane with tight ambient occlusion contact shadows. No clipping or interpenetration through walls, floors, or props.`,
+    compactCue:
+      "Physics & gravity lock: every book/prop and foot rests flush on surface with dark contact shadow underneath, zero air gap, zero floating objects.",
+    negatives: [
+      "floating book",
+      "floating objects",
+      "levitating prop",
+      "hovering item",
+      "gap between object and floor",
+      "feet floating off ground",
+      "missing contact shadow",
+      "impossible balance",
+      "clipping through floor",
+      "interpenetrating solid objects",
+      "broken gravity",
+    ],
+  };
+}
+
+export interface MandatoryLandmarksLockResult {
+  lockBlock: string;
+  compactCue: string;
+  landmarksList: string[];
+}
+
+export function buildMandatoryLandmarksLock(
+  env: EnvironmentEntry | undefined,
+  resolvedAngle: "establishing" | "reverse" | "depth",
+): MandatoryLandmarksLockResult {
+  const rawLandmarks = (env?.landmarks || "").trim();
+  if (!rawLandmarks || /^(?:موقع\s+من|معالم\s)/i.test(rawLandmarks)) {
+    return { lockBlock: "", compactCue: "", landmarksList: [] };
+  }
+  const landmarksList = rawLandmarks
+    .split(/[،,;|]+|\s+و(?=[\u0600-\u06FF])/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2 && !/^(?:موقع\s+من|معالم\s)/i.test(s))
+    .slice(0, 6);
+
+  if (landmarksList.length === 0) {
+    return { lockBlock: "", compactCue: "", landmarksList: [] };
+  }
+
+  const numbered = landmarksList
+    .map((l, i) => {
+      const en = translateArabicVisualCues(l);
+      return en && /[a-zA-Z]/.test(en) && /[\u0600-\u06FF]/.test(l)
+        ? `${i + 1}) ${l} (${en})`
+        : `${i + 1}) ${l}`;
+    })
+    .join(" · ");
+  const translatedEn = translateArabicVisualCues(landmarksList.slice(0, 5).join(", "));
+  const compactLandmarks =
+    translatedEn && /[a-zA-Z]{3,}/.test(translatedEn)
+      ? translatedEn
+      : landmarksList.slice(0, 4).join(", ");
+  return {
+    lockBlock: `Match attached ${resolvedAngle.toUpperCase()} reference geometry strictly. Preserve these fixed landmarks in their exact architectural positions (DO NOT omit, swap, relocate, or invent substitute structures): ${numbered}.`,
+    compactCue: clipForPrompt(
+      `MANDATORY LANDMARKS (${resolvedAngle} view, preserve exact placement): ${compactLandmarks}.`,
+      260,
+    ),
+    landmarksList,
   };
 }
 
@@ -891,11 +1227,53 @@ export function compilePanelPrompt(
     return "establishing";
   })();
 
-  const exclusionsWithAnatomy = [exclusions, ...poseLock.anatomyNegatives].filter(Boolean).join(", ");
+  const outfitAccessoryLock = buildOutfitAndAccessoryLock(chars, pickOutfitForChar);
+  const physicsLock = buildPhysicsGroundingLock(panel, project);
+  const landmarksLock = buildMandatoryLandmarksLock(env, resolvedEnvAngle);
+  const faceDistortionNegatives = [
+    "deformed face",
+    "distorted asymmetrical eyes",
+    "melted facial features",
+    "off-model character face",
+    "wrong eye color",
+    "wrong hair color",
+    "missing facial scars",
+  ];
+  const retryBoostClean = panel.retryBoostHint?.trim() || "";
+
+  const exclusionsWithAnatomy = [
+    exclusions,
+    ...poseLock.anatomyNegatives,
+    ...outfitAccessoryLock.negatives,
+    ...physicsLock.negatives,
+    ...faceDistortionNegatives,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   const continuityAnchor = prevPanel
-    ? `CONTINUITY_INHERITANCE (from Panel ${prevPanel.orderIndex}): Carry over identical facial proportions, hair silhouette, outfit wear, lighting family (${prevPanel.lighting}), and color mood (${prevPanel.colorMood}). Prior ending state: ${prevPanel.resultingState}.`
-    : `CONTINUITY_INHERITANCE: Establish baseline character models, lighting family, and palette for this episode.`;
+    ? `CONTINUITY_INHERITANCE (from Panel ${prevPanel.orderIndex}): Carry over identical facial proportions, hair silhouette, outfit colors, accessory count, lighting family (${prevPanel.lighting}), and color mood (${prevPanel.colorMood}). Prior ending state: ${prevPanel.resultingState}.`
+    : `CONTINUITY_INHERITANCE: Establish baseline character models, exact outfit colors, lighting family, and palette for this episode.`;
+
+  const matchedScene =
+    chapter?.plan?.scenes && chapter.plan.scenes.length > 0
+      ? chapter.plan.scenes[
+          Math.min(
+            chapter.plan.scenes.length - 1,
+            Math.max(0, (panel.sceneIndex || 1) - 1),
+          )
+        ]
+      : undefined;
+  const isFirstPanelOfScene = !prevPanel || prevPanel.sceneIndex !== panel.sceneIndex;
+  const sceneClockCue = matchedScene?.clockTime?.trim() || "";
+  const sceneEntryEn =
+    isFirstPanelOfScene && matchedScene?.entryTransition?.trim()
+      ? stripNonVisualTriggers(translateArabicVisualCues(matchedScene.entryTransition.trim()))
+      : "";
+  const scenePropsEn = (matchedScene?.requiredProps || [])
+    .map((prop) => stripNonVisualTriggers(translateArabicVisualCues(prop)))
+    .filter(Boolean);
+  const scenePropsCombined = scenePropsEn.join(", ");
 
   const outfitConditionDesc = wearDirective ? ` [Wear: ${wearDirective}]` : "";
   const scienceDirective = panel.scientificPrinciple
@@ -904,18 +1282,28 @@ export function compilePanelPrompt(
 
   const structuredText = [
     `CANVAS: ${sizeSpec.width}x${sizeSpec.height} (${sizeSpec.aspectCss.replace(/\s/g, "")}) — standardized chapter panel frame.`,
+    ...(retryBoostClean ? [`QC_RETRY_FIX (HIGHEST PRIORITY): ${retryBoostClean}`] : []),
     `STYLE: ${styleBlock}`,
     ...advStyle.detailBlock,
     artDirectionFinish,
     ...(guardrailPositive ? [guardrailPositive] : []),
     ...(styleRefLine ? [styleRefLine] : []),
     `IDENTITY: ${identityBlock}`,
+    `FACE_IDENTITY_LOCK: Match each human character's attached HIGH-RES FACE CROP 1:1 (exact eye shape/color, jawline, brows, nose, hair silhouette, scars).`,
     ...(distinctCastLock ? [distinctCastLock] : []),
     ...(refsSummaryLine ? [refsSummaryLine] : []),
     `OUTFIT: ${outfitBlock}${outfitConditionDesc}`,
-    `STATE: ${stateBlock}`,
+    ...(outfitAccessoryLock.lockBlock
+      ? [`OUTFIT_COLOR_AND_ACCESSORY_LOCK: ${outfitAccessoryLock.lockBlock}`]
+      : []),
+    `PHYSICS_AND_GROUNDING_LOCK: ${physicsLock.lockBlock}`,
+    `STATE: ${stateBlock}${sceneClockCue ? ` | Scene Clock: ${sceneClockCue}` : ""}${scenePropsCombined ? ` | Required Scene Props: ${scenePropsCombined}` : ""}`,
+    ...(sceneEntryEn ? [`ENTRY_TRANSITION: ${sceneEntryEn}`] : []),
     `POSE_ANATOMY_LOCK: ${poseLock.poseDirective}. HANDS_AND_PROPS: ${poseLock.handDirective}.`,
     `ENVIRONMENT_ANGLE_REF: ${resolvedEnvAngle}`,
+    ...(landmarksLock.lockBlock
+      ? [`MANDATORY_LANDMARKS_LOCK: ${landmarksLock.lockBlock}`]
+      : []),
     bgExtras.directive,
     ...(scienceDirective ? [scienceDirective] : []),
     continuityAnchor,
@@ -972,9 +1360,9 @@ export function compilePanelPrompt(
         if (entityType !== "human") {
           const anatomy = clipWords(
             stripNonVisualTriggers(`${c.visualFixed.ageLook || ""}, ${c.visualFixed.faceAndEyes || ""}`),
-            95,
+            90,
           );
-          const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 45);
+          const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 40);
           const label =
             entityType === "dragon"
               ? "NON-HUMAN WINGED DRAGON BEAST (NO human face/hair/clothes)"
@@ -984,24 +1372,24 @@ export function compilePanelPrompt(
           return `${c.canonicalName} [${label}]: ${[anatomy, marks].filter(Boolean).join(", ")}`;
         }
         const out = pickOutfitForChar(c.id);
-        const ageBuild = clipWords(stripNonVisualTriggers(`${c.visualFixed.ageLook || ""}, ${c.visualFixed.build || ""}`), 58);
-        const face = clipWords(stripNonVisualTriggers(c.visualFixed.faceAndEyes || ""), 96);
-        const hair = clipWords(stripNonVisualTriggers(c.visualFixed.hair || ""), 82);
-        const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 84);
+        const ageBuild = clipWords(stripNonVisualTriggers(`${c.visualFixed.ageLook || ""}, ${c.visualFixed.build || ""}`), 52);
+        const face = clipWords(stripNonVisualTriggers(c.visualFixed.faceAndEyes || ""), 82);
+        const hair = clipWords(stripNonVisualTriggers(c.visualFixed.hair || ""), 68);
+        const marks = clipWords(stripNonVisualTriggers(c.visualFixed.marks || ""), 68);
         const wear = out
-          ? clipWords(summarizeOutfitAscii(out.frontDesc, out.label), 76)
+          ? clipWords(summarizeOutfitAscii(out.frontDesc, out.label), 72)
           : "consistent attire";
         return `${c.canonicalName}: ${[ageBuild, face, hair ? `hair: ${hair}` : "", marks && marks.toLowerCase() !== "none" ? `distinctive mark: ${marks}` : "", `wearing ${wear}`].filter(Boolean).join(", ")}`;
       })
       .join("; "),
-    680,
+    480,
   );
 
   const cleanStyleLine = clipWords(
     stripNonVisualTriggers(
       `${project.styleProfile.lineworkAndTone || ""}. ${project.styleProfile.colorPaletteDesc || ""}`,
     ),
-    150,
+    140,
   );
 
   const compactGuardrailParts: string[] = [];
@@ -1014,32 +1402,40 @@ export function compilePanelPrompt(
 
   const compactRagCraftCue = clipWords(
     approvedVisualRefs
-      .map((r) =>
-        stripNonVisualTriggers(`${r.text || ""} ${r.title || ""}`)
-          .replace(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]+/g, " ")
-          .replace(/\(\s*[-:,.;·•]*\s*\)/g, " ")
-          .replace(/\s{2,}/g, " ")
-          .trim(),
-      )
-      .filter((s) => /[a-zA-Z]{4,}/.test(s))
+      .map((r) => sanitizeRagSnippetForImagePrompt(`${r.text || ""} ${r.title || ""}`))
+      .filter(Boolean)
       .join("; "),
-    140,
+    120,
+  );
+
+  const sceneCausalityCue = clipWords(
+    [
+      sceneClockCue ? `Clock Time: ${sceneClockCue}` : "",
+      scenePropsCombined ? `Visible Props: ${scenePropsCombined}` : "",
+      sceneEntryEn ? `Arrival/Entry: ${sceneEntryEn}` : "",
+    ]
+      .filter(Boolean)
+      .join(". "),
+    260,
   );
 
   const compactImagePrompt = [
     `${cameraDirective}. Ref angle: ${turnaroundAngle.labelEn}. Env angle: ${resolvedEnvAngle}.`,
-    motionMechanicCue
-      ? `Motion & Lens: ${motionMechanicCue}.`
-      : "",
-    poseLock.compactPoseCue,
+    retryBoostClean ? `FIX PRIORITY: ${clipWords(retryBoostClean, 160)}.` : "",
     cleanVisualAction ? `Scene: ${cleanVisualAction}.` : "",
-    panel.scientificPrinciple ? `Physics/Science: ${clipWords(panel.scientificPrinciple, 90)}.` : "",
-    interlock.compactInterlock ? `Continuity: ${interlock.compactInterlock}.` : "",
-    compactCharCues
-      ? `Cast once each: ${compactCharCues}${wearDirective ? ` (${wearDirective})` : ""}.`
-      : "Empty atmospheric scene.",
-    bgExtras.compactCue ? `Background: ${bgExtras.compactCue}` : "",
+    sceneCausalityCue ? `${sceneCausalityCue}.` : "",
+    landmarksLock.compactCue,
     `Setting: ${richEnvCue}${env?.referenceUrl ? ` (match ${resolvedEnvAngle} view geometry only, single borderless scene)` : ""}.`,
+    motionMechanicCue ? `Motion & Lens: ${motionMechanicCue}.` : "",
+    poseLock.compactPoseCue,
+    physicsLock.compactCue,
+    panel.scientificPrinciple ? `Physics/Science: ${clipWords(panel.scientificPrinciple, 80)}.` : "",
+    compactCharCues
+      ? `Cast once each (match face crop 1:1): ${compactCharCues}${wearDirective ? ` (${wearDirective})` : ""}.`
+      : "Empty atmospheric scene.",
+    outfitAccessoryLock.compactCue,
+    bgExtras.compactCue ? `Background: ${bgExtras.compactCue}` : "",
+    interlock.compactInterlock ? `Continuity: ${interlock.compactInterlock}.` : "",
     `Style: ${cleanStyleLine || "Dark-fantasy anime cel-shaded art, crisp ink outlines, 2-tone shadows, rim glow"}${advStyle.compactCue ? `, ${advStyle.compactCue}` : ""}, ${guardrailCue ? `${guardrailCue}, ` : ""}clean upper sky, borderless.`,
     compactRagCraftCue ? `Visual Craft: ${compactRagCraftCue}.` : "",
   ]
@@ -1254,6 +1650,9 @@ export function compilePanelPrompt(
     openaiPayloadJson: JSON.stringify(openaiPayload, null, 2),
     resolvedEnvironmentAngle: resolvedEnvAngle,
     repeatedPoseWarning: poseLock.repeatedPoseWarning,
+    mandatoryLandmarks: landmarksLock.landmarksList,
+    outfitLockSummary: outfitAccessoryLock.compactCue,
+    physicsMode: physicsLock.mode,
   };
 }
 
@@ -1349,6 +1748,203 @@ export function runLocalContinuityAudit(
   // 5. Check Islamic content & ethics guardrails locally
   const guardrailIssues = scanTextForGuardrailViolations(normalized, resolveGuardrails(project));
   issues.push(...guardrailIssues);
+
+  // 6. Strict timeline & flashback guard (especially when author forbids time jumps / flashbacks)
+  const rulesText = `${project.discovery.avoids || ""} ${project.worldFacts
+    .filter((f) => f.status !== "deprecated")
+    .map((f) => f.fact)
+    .join(" ")}`.toLowerCase();
+  const forbidsTimeJumps =
+    /قفز(?:ات|ة)?\s*زمني|فلاش\s*باك|انتقال\s*زمني|time\s*jump|time\s*skip|flashback/i.test(rulesText);
+  const forbidsFlashbacks =
+    /فلاش\s*باك|ذكريات|تذكر\s*الماضي|رجوع\s*للماضي|flashback/i.test(rulesText);
+
+  const timeJumpMatches = normalized.match(
+    /بعد\s+(?:سنوات|سنين|عام(?:ين)?|أشهر|شهور|أيام|اسبوع|أسبوع(?:ين)?|ساعات|عدة\s+ساعات)|في\s+(?:اليوم|الصباح|المساء)\s+التالي|مرت\s+(?:سنوات|أشهر|أيام|ساعات)|قبل\s+(?:سنوات|عام(?:ين)?|أشهر)/g,
+  );
+  if (timeJumpMatches && timeJumpMatches.length > 0) {
+    const sample = timeJumpMatches[0];
+    issues.push({
+      id: `loc-timejump-${chapter.id}`,
+      severity: forbidsTimeJumps ? "error" : "note",
+      category: forbidsTimeJumps ? "قفزة زمنية مخالفة" : "تنبيه تسلسل زمني",
+      excerpt: sample,
+      explanation: forbidsTimeJumps
+        ? `رُصدت عبارة انتقال زمني «${sample}» في الفصل ${chapter.number} رغم أن قيود القصة تمنع القفزات الزمنية.`
+        : `رُصدت عبارة انتقال زمني «${sample}» في الفصل ${chapter.number} — تأكد أنها مقصودة ولا تكسر التسلسل المتصل للأحداث.`,
+      suggestion: "استبدلها بانتقال لحظي متصل أو وضّح مبرر الانتقال الزمني داخل المشهد.",
+      source: "local",
+    });
+  }
+
+  const flashbackMatches = normalized.match(
+    /فلاش\s*باك|تذك[ّ]?ر\s+الماضي|استرجع\s+ذكريات|ذكريات\s+قديمة|عادت\s+به\s+الذاكرة|قبل\s+أن\s+يبدأ\s+كل\s+شيء/g,
+  );
+  if (flashbackMatches && flashbackMatches.length > 0) {
+    const sample = flashbackMatches[0];
+    issues.push({
+      id: `loc-flashback-${chapter.id}`,
+      severity: forbidsFlashbacks ? "error" : "note",
+      category: forbidsFlashbacks ? "ذكريات/فلاش باك مخالف" : "تنبيه استرجاع ذكريات",
+      excerpt: sample,
+      explanation: forbidsFlashbacks
+        ? `رُصد استدعاء للماضي أو ذكريات «${sample}» رغم أن قيود القصة تمنع الذكريات/الفلاش باك.`
+        : `رُصد استرجاع ذكريات «${sample}» في الفصل ${chapter.number} — تحقق أنه غير مفاجئ ولا يربك الخط الزمني.`,
+      suggestion: "أبقِ السرد في الحاضر المتصل أو اربط الإشارة بجملة انتقالية واضحة.",
+      source: "local",
+    });
+  }
+
+  // 7. Panel-to-panel continuity guard (state link, sudden location jump, sudden day/night flip)
+  const orderedPanels = [...chapter.panels].sort((a, b) => a.orderIndex - b.orderIndex);
+  for (let i = 1; i < orderedPanels.length; i++) {
+    const prev = orderedPanels[i - 1];
+    const curr = orderedPanels[i];
+    const currText = `${curr.action || ""} ${curr.priorState || ""}`;
+    const hasTransitionCue =
+      /ينتقل|تنتقل|يغادر|تغادر|يدخل|تدخل|يصل|تصل|يخرج|تخرج|يمر|بعد|خارج|داخل|enters?|exits?|leaves?|arrives?|transitions?|later/i.test(
+        currText,
+      );
+
+    if (prev.resultingState?.trim() && !curr.priorState?.trim()) {
+      issues.push({
+        id: `loc-pan-state-${curr.id}`,
+        severity: "note",
+        category: "ربط تسلسل اللوحات",
+        excerpt: `اللوحة ${curr.orderIndex}`,
+        explanation: `اللوحة ${curr.orderIndex} لا تحتوي حالة بداية (priorState) ترث نهاية اللوحة ${prev.orderIndex}.`,
+        suggestion: "املأ حالة بداية اللوحة لضمان ترابط الأحداث دون قفزة غير مقصودة.",
+        source: "local",
+      });
+    }
+
+    if (
+      prev.environmentId &&
+      curr.environmentId &&
+      prev.environmentId !== curr.environmentId &&
+      prev.sceneIndex === curr.sceneIndex &&
+      !hasTransitionCue
+    ) {
+      issues.push({
+        id: `loc-pan-locjump-${curr.id}`,
+        severity: "warning",
+        category: "انتقال مكان مفاجئ",
+        excerpt: `اللوحة ${prev.orderIndex} ← ${curr.orderIndex}`,
+        explanation: `تغيّر المكان بين اللوحة ${prev.orderIndex} واللوحة ${curr.orderIndex} داخل نفس المشهد دون عبارة انتقال واضحة.`,
+        suggestion: "افصل اللوحة في مشهد جديد أو أضف عبارة انتقال (مثل: يغادر/يدخل/يصل).",
+        source: "local",
+      });
+    }
+
+    const prevLight = `${prev.lighting || ""} ${prev.colorMood || ""}`.toLowerCase();
+    const currLight = `${curr.lighting || ""} ${curr.colorMood || ""}`.toLowerCase();
+    const prevIsNight = /ليل|ظلام|قمر|منتصف الليل|night|midnight|moonlight/.test(prevLight);
+    const prevIsDay = /نهار|صباح|شمس|ظهر|daylight|sunny|morning|noon/.test(prevLight);
+    const currIsNight = /ليل|ظلام|قمر|منتصف الليل|night|midnight|moonlight/.test(currLight);
+    const currIsDay = /نهار|صباح|شمس|ظهر|daylight|sunny|morning|noon/.test(currLight);
+    if (
+      prev.sceneIndex === curr.sceneIndex &&
+      !hasTransitionCue &&
+      ((prevIsNight && currIsDay) || (prevIsDay && currIsNight))
+    ) {
+      issues.push({
+        id: `loc-pan-timeflip-${curr.id}`,
+        severity: "warning",
+        category: "قفزة وقت/إضاءة داخل المشهد",
+        excerpt: `اللوحة ${prev.orderIndex} ← ${curr.orderIndex}`,
+        explanation: `تحوّلت الإضاءة مباشرة بين الليل والنهار بين اللوحة ${prev.orderIndex} واللوحة ${curr.orderIndex} داخل نفس المشهد.`,
+        suggestion: "وحّد الإضاءة داخل المشهد أو انقل التحوّل الزمني إلى مشهد جديد.",
+        source: "local",
+      });
+    }
+  }
+
+  // 8. Enforce Arc rule, scene clockTime progression, entryTransition & requiredProps across draft & panels
+  const arcCtx = resolveChapterArcContext(project, chapter);
+  const arcNoMagic = /لا\s*وجود\s*لأي\s*ظواهر\s*خارقة|دون\s*سحر|منع\s*الشركيات\s*والسحر|تخضع\s*لقوانين\s*الملاحظة\s*المادية/i.test(
+    `${arcCtx.scientificOrWorldRule} ${arcCtx.avoids}`,
+  );
+  if (arcNoMagic) {
+    const magicMatch = normalized.match(/سحر|شعوذة|بوابة\s*أبعاد|شبح|لعنة\s*خارقة|تعويذة/i);
+    if (magicMatch) {
+      issues.push({
+        id: `loc-arc-nomagic-${chapter.id}`,
+        severity: "error",
+        category: "مخالفة قاعدة القوس",
+        excerpt: magicMatch[0],
+        explanation: `ظهرت عبارة «${magicMatch[0]}» في مسودة الفصل ${chapter.number} بينما قاعدة القوس الحاكم تفرض غياب الظواهر الخارقة والسحر.`,
+        suggestion: "استبدل التفسير الخارق بأثر مادي أو آلي يخضع لقوانين القوس المعلنة.",
+        source: "local",
+      });
+    }
+  }
+
+  const allPanelText = orderedPanels
+    .map((p) => `${p.action || ""} ${p.handAndPropAction || ""} ${p.englishVisualPrompt || ""} ${p.outfitNotes || ""}`)
+    .join(" ");
+  const combinedDraftAndPanels = `${normalized} ${allPanelText}`.toLowerCase();
+
+  let prevSceneMins: number | null = null;
+  let prevSceneLoc = "";
+  (chapter.plan?.scenes || []).forEach((sc, idx) => {
+    const scNum = idx + 1;
+    const curMins = parseClockTimeMinutes(sc.clockTime || sc.timeOfDay);
+    if (curMins !== null && prevSceneMins !== null) {
+      const adjustedCur = prevSceneMins >= 18 * 60 && curMins < 6 * 60 ? curMins + 24 * 60 : curMins;
+      if (adjustedCur < prevSceneMins) {
+        issues.push({
+          id: `loc-scene-clock-back-${sc.id}`,
+          severity: "error",
+          category: "ارتداد زمني في المشاهد",
+          excerpt: `${sc.title} (${sc.clockTime || sc.timeOfDay})`,
+          explanation: `توقيت المشهد ${scNum} (${sc.clockTime || sc.timeOfDay}) يسبق توقيت المشهد السابق له في الخطة.`,
+          suggestion: "صحّح توقيت المشهد ليتدرج تصاعديًا مع التسلسل الزمني للفصل.",
+          source: "local",
+        });
+      }
+      prevSceneMins = adjustedCur >= 24 * 60 ? adjustedCur - 24 * 60 : adjustedCur;
+    } else if (curMins !== null) {
+      prevSceneMins = curMins;
+    }
+
+    const currLoc = (sc.locationName || "").trim();
+    const needsArrival = idx === 0 ? arcCtx.expectsArrivalCue : Boolean(currLoc && currLoc !== prevSceneLoc);
+    if (needsArrival && !(sc.entryTransition || "").trim()) {
+      issues.push({
+        id: `loc-scene-entry-${sc.id}`,
+        severity: "warning",
+        category: "غياب وسيلة الوصول في المشهد",
+        excerpt: sc.title,
+        explanation: `المشهد ${scNum} («${sc.title}») يفتقر إلى وسيلة الوصول الفيزيائية (entryTransition) للانتقال إلى «${currLoc || "الموقع"}».`,
+        suggestion: "أضف وسيلة وصول مادية في بطاقة المشهد والمسودة (سيارة، ركض، درج، بوابة) بدل القفز للموقع.",
+        source: "local",
+      });
+    }
+    prevSceneLoc = currLoc;
+
+    (sc.requiredProps || []).forEach((prop, pIdx) => {
+      const trimmedProp = prop.trim();
+      if (!trimmedProp) return;
+      const keywords = trimmedProp
+        .split(/[\s،,./()-]+/)
+        .map((w) => w.replace(/^ال/, "").trim().toLowerCase())
+        .filter((w) => w.length >= 3);
+      const anyMatch =
+        keywords.length === 0 ||
+        keywords.some((kw) => combinedDraftAndPanels.includes(kw));
+      if (!anyMatch) {
+        issues.push({
+          id: `loc-prop-missing-${sc.id}-${pIdx}`,
+          severity: "warning",
+          category: "غرض مرئي مفقود من المسودة",
+          excerpt: `${sc.title}: ${trimmedProp}`,
+          explanation: `الغرض الإلزامي «${trimmedProp}» المقرر في المشهد ${scNum} لم يظهر بصريًا في نص المسودة أو أوامر اللوحات.`,
+          suggestion: `أظهر «${trimmedProp}» بصريًا داخل الحدث أو في لقطة مقربة للوحة ضمن المشهد ${scNum}.`,
+          source: "local",
+        });
+      }
+    });
+  });
 
   return issues;
 }

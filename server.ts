@@ -45,7 +45,12 @@ import {
   recommendEnvironmentSheetMode,
 } from "./src/lib/bibleExtractor";
 import { resolveEnvironmentAngleForPanel } from "./src/lib/chapterAutoBinder";
+import { mergeProjectRecords } from "./src/lib/projectMerge";
 import { splitEnvironmentMultiAngleSheet } from "./server/envAngleSplitter";
+import {
+  normalizePlanScenesWithCausality,
+  type ArcChapterBlueprintContext,
+} from "./src/lib/arcChapterCausality";
 import type { BackgroundExtras, EnvironmentEntry, KnowledgeWork, RagCollection, StudioProject } from "./src/types/studio";
 import {
   buildFailoverQueue,
@@ -924,32 +929,46 @@ async function runSingleStructuredProvider<T>(
   try {
     if (providerId === "gemini-server") {
       const ai = getAiClient();
-      const targetModel = resolveGeminiModel(customModel);
-      if (controller.signal.aborted) throw new Error("RUN_CANCELLED");
-      const interaction = await ai.interactions.create({
-        model: targetModel,
-        system_instruction: systemInstruction,
-        input: userPrompt,
-        generation_config: { thinking_level: thinkingLevel },
-        response_format: {
-          type: "text",
-          mime_type: "application/json",
-          schema,
-        },
-        store: false,
-      });
-      if (controller.signal.aborted) throw new Error("RUN_CANCELLED");
-      const raw = interaction.output_text?.trim();
-      if (!raw) throw new Error("EMPTY_MODEL_RESPONSE");
-      const parsed = JSON.parse(raw) as T;
-      return {
-        data: parsed,
-        model: targetModel,
-        provider: "gemini-server",
-        durationMs: Date.now() - startedAt,
-        promptVersion,
-        costDisplay: "غير متاحة من المزود",
-      };
+      const requestedModel = resolveGeminiModel(customModel);
+      const modelCandidates = Array.from(
+        new Set([requestedModel, "gemini-3.5-flash-lite", "gemini-helium", "gemini-4-hydrogen"]),
+      );
+      let lastGeminiErr: unknown = new Error("EMPTY_MODEL_RESPONSE");
+      for (const targetModel of modelCandidates) {
+        if (controller.signal.aborted) throw new Error("RUN_CANCELLED");
+        try {
+          const interaction = await ai.interactions.create({
+            model: targetModel,
+            system_instruction: systemInstruction,
+            input: userPrompt,
+            generation_config: { thinking_level: thinkingLevel },
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema,
+            },
+            store: false,
+          });
+          if (controller.signal.aborted) throw new Error("RUN_CANCELLED");
+          const raw = interaction.output_text?.trim();
+          if (!raw) throw new Error("EMPTY_MODEL_RESPONSE");
+          const parsed = JSON.parse(raw) as T;
+          return {
+            data: parsed,
+            model: targetModel,
+            provider: "gemini-server",
+            durationMs: Date.now() - startedAt,
+            promptVersion,
+            costDisplay: "غير متاحة من المزود",
+          };
+        } catch (geminiErr) {
+          lastGeminiErr = geminiErr;
+          const msg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr);
+          if (msg === "RUN_CANCELLED") throw geminiErr;
+          continue;
+        }
+      }
+      throw lastGeminiErr;
     }
 
     if (
@@ -1001,11 +1020,12 @@ async function runSingleStructuredProvider<T>(
         signal: controller.signal,
         body: JSON.stringify({
           model,
+          max_tokens: thinkingLevel === "high" ? 4096 : 3200,
           response_format: { type: "json_object" },
           messages: [
             {
               role: "system",
-              content: `${systemInstruction}\nأرجع JSON فقط مطابقًا للمخطط التالي:\n${JSON.stringify(schema)}`,
+              content: `${systemInstruction}\nأرجع كائن JSON للبيانات الفعلية (وليس تعريف الـ Schema نفسه) مطابقًا للحقول في المخطط التالي:\n${JSON.stringify(schema)}`,
             },
             { role: "user", content: userPrompt },
           ],
@@ -1024,7 +1044,17 @@ async function runSingleStructuredProvider<T>(
       };
       const raw = json.choices?.[0]?.message?.content || "";
       if (!raw) throw new Error("EMPTY_MODEL_RESPONSE");
-      const parsed = JSON.parse(extractJsonObject(raw)) as T;
+      const parsedObj = JSON.parse(extractJsonObject(raw)) as Record<string, unknown>;
+      // Guard against models echoing the JSON schema definition instead of data
+      if (
+        parsedObj &&
+        typeof parsedObj === "object" &&
+        parsedObj.type === "object" &&
+        "properties" in parsedObj
+      ) {
+        throw new Error("SCHEMA_ECHO_RESPONSE");
+      }
+      const parsed = parsedObj as T;
       return {
         data: parsed,
         model,
@@ -1138,6 +1168,7 @@ async function runStructuredProvider<T>(
   runId: string | undefined,
   thinkingLevel: "low" | "medium" | "high" = "medium",
   modelOverride?: string,
+  validateData?: (data: T) => boolean,
 ): Promise<StructuredRunResult<T>> {
   const ledger = loadQuotaLedger();
   const configuredMap = getConfiguredProviderMap();
@@ -1164,6 +1195,9 @@ async function runStructuredProvider<T>(
         thinkingLevel,
         currentModelOverride,
       );
+      if (validateData && !validateData(result.data)) {
+        throw new Error("INCOMPLETE_STRUCTURED_RESPONSE");
+      }
       recordProviderSuccess(currentProvider, result.model);
       if (failedFrom && failedFrom !== currentProvider) {
         recordFailoverEvent({
@@ -1187,13 +1221,19 @@ async function runStructuredProvider<T>(
       const errMsg = err instanceof Error ? err.message : String(err);
       if (errMsg === "RUN_CANCELLED") throw err;
       const quotaHit = isQuotaOrRateLimitError(err);
+      const invalidOutputHit =
+        errMsg === "INCOMPLETE_STRUCTURED_RESPONSE" ||
+        errMsg === "SCHEMA_ECHO_RESPONSE" ||
+        errMsg === "EMPTY_MODEL_RESPONSE";
       recordProviderFailure(currentProvider, errMsg, quotaHit);
       const hasNext = i < candidates.length - 1;
-      if (hasNext && (quotaHit || errMsg === "PROVIDER_NOT_CONFIGURED")) {
+      if (hasNext && (quotaHit || invalidOutputHit || errMsg === "PROVIDER_NOT_CONFIGURED")) {
         failedFrom = failedFrom || currentProvider;
         failedReason = quotaHit
           ? `تجاوز حد الطلبات أو نفاد الحصة (${errMsg.slice(0, 60)})`
-          : "المزود الأساسي غير مهيأ";
+          : invalidOutputHit
+            ? "تحويل تلقائي بعد رد غير مكتمل من المزود"
+            : "المزود الأساسي غير مهيأ";
         continue;
       }
       throw err;
@@ -1979,6 +2019,120 @@ async function cropCharacterTurnaroundToSingleView(
   }
 }
 
+/**
+ * Extracts a tightly framed high-resolution head + upper-shoulders crop from a human
+ * character's front turnaround figure (or portrait) so image generators preserve
+ * exact eyes, brows, nose, jawline, hair silhouette, and scars even in medium/side shots.
+ */
+async function extractCharacterFaceCrop(
+  refImg: LoadedRefImage,
+  sheetLayout?: string,
+  entityType?: "human" | "dragon" | "creature" | "spirit",
+): Promise<LoadedRefImage | null> {
+  if (refImg.kind !== "character") return null;
+  const resolvedEntityType = entityType || refImg.entityType || "human";
+  if (resolvedEntityType !== "human") return null;
+
+  try {
+    const meta = await sharp(refImg.buffer).metadata();
+    const w = meta.width || 0;
+    const h = meta.height || 0;
+    if (!w || !h || w < 64 || h < 64) return null;
+
+    const isWideSheet =
+      w / h >= 1.25 || sheetLayout === "turnaround-4" || sheetLayout === "turnaround-3-expr";
+
+    let left = 0;
+    let width = w;
+    let top = 0;
+    let height = Math.floor(h * 0.44);
+
+    if (isWideSheet) {
+      // First figure on the left is the front canonical pose
+      const maxColW = sheetLayout === "turnaround-3-expr" ? Math.floor(w * 0.28) : Math.floor(w * 0.29);
+      width = Math.max(40, maxColW);
+      // Detect drawn bounds inside the front figure column for accurate top-of-head & centering
+      try {
+        const probeW = Math.min(180, width);
+        const probeH = Math.max(80, Math.round((h / width) * probeW));
+        const { data: px, info } = await sharp(refImg.buffer)
+          .extract({ left: 0, top: 0, width, height: h })
+          .resize(probeW, probeH, { fit: "fill" })
+          .removeAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const ch = info.channels;
+        let topY = probeH;
+        let botY = 0;
+        let minX = probeW;
+        let maxX = 0;
+        for (let y = 0; y < probeH; y++) {
+          let rowInk = 0;
+          for (let x = 0; x < probeW; x++) {
+            const idx = (y * probeW + x) * ch;
+            const lum = 0.299 * px[idx] + 0.587 * px[idx + 1] + 0.114 * px[idx + 2];
+            if (lum < 238) {
+              rowInk++;
+              if (y < probeH * 0.38) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+              }
+            }
+          }
+          if (rowInk >= Math.max(2, Math.floor(probeW * 0.04))) {
+            if (y < topY) topY = y;
+            if (y > botY) botY = y;
+          }
+        }
+        if (botY > topY + probeH * 0.3) {
+          const figH = botY - topY;
+          const headTopPx = Math.max(0, Math.floor(((topY - probeH * 0.025) / probeH) * h));
+          const headBotPx = Math.min(h, Math.ceil(((topY + figH * 0.27) / probeH) * h));
+          top = headTopPx;
+          height = Math.max(48, headBotPx - headTopPx);
+          if (maxX > minX + 12) {
+            const padX = Math.round((maxX - minX) * 0.28);
+            const fx0 = Math.max(0, Math.floor(((minX - padX) / probeW) * width));
+            const fx1 = Math.min(width, Math.ceil(((maxX + padX) / probeW) * width));
+            left = fx0;
+            width = Math.max(48, fx1 - fx0);
+          }
+        }
+      } catch {
+        // Fallback to clean top-left front figure ratio
+        width = Math.max(48, Math.floor(w * (sheetLayout === "turnaround-3-expr" ? 0.23 : 0.25)));
+        height = Math.max(48, Math.floor(h * 0.34));
+      }
+    } else {
+      // Single portrait image: frame upper head + shoulders tightly
+      height = Math.max(48, Math.floor(h * 0.46));
+      left = Math.max(0, Math.floor(w * 0.1));
+      width = Math.max(48, Math.floor(w * 0.8));
+    }
+
+    const faceBuf = await sharp(refImg.buffer)
+      .extract({
+        left: Math.max(0, Math.min(w - 1, left)),
+        top: Math.max(0, Math.min(h - 1, top)),
+        width: Math.max(1, Math.min(w - left, width)),
+        height: Math.max(1, Math.min(h - top, height)),
+      })
+      .jpeg({ quality: 94 })
+      .toBuffer();
+
+    return {
+      ...refImg,
+      entityType: resolvedEntityType,
+      viewLabel: "HIGH-RES FACE CROP",
+      buffer: faceBuf,
+      mimeType: "image/jpeg",
+      filename: refImg.filename.replace(/\.[^.]+$/, "") + "_face.jpg",
+    };
+  } catch {
+    return null;
+  }
+}
+
 function loadSafeReferenceImage(
   rawUrl: unknown,
   kind: "character" | "environment" | "style",
@@ -2060,8 +2214,9 @@ function buildUniversalImagePrompt(params: {
   loadedRefs: LoadedRefImage[];
   maxChars: number;
   includeAvoidInline?: boolean;
+  isReferenceSheet?: boolean;
 }): { prompt: string; negative: string } {
-  const { rawPrompt, compactPrompt, safeNegative, loadedRefs, maxChars, includeAvoidInline = false } = params;
+  const { rawPrompt, compactPrompt, safeNegative, loadedRefs, maxChars, includeAvoidInline = false, isReferenceSheet = false } = params;
   const nonHumanRefs = loadedRefs.filter(
     (r) => r.kind === "character" && r.entityType && r.entityType !== "human",
   );
@@ -2086,8 +2241,9 @@ function buildUniversalImagePrompt(params: {
           .replace(/\[MULTI-ANGLE[^\]]*\]/gi, "");
 
   const cleanBody = stripDiffusionTextTriggers(preferredBody);
-  const singleFrameGuard =
-    "Single full-bleed comic illustration, each character appears strictly once, crisp tapered ink linework, sharp 2-tone cel shading, dramatic rim light, dynamic pose.";
+  const singleFrameGuard = isReferenceSheet
+    ? ""
+    : "Single full-bleed comic illustration, each character appears strictly once, crisp tapered ink linework, sharp 2-tone cel shading, dramatic rim light, dynamic pose.";
   const nonHumanLock =
     nonHumanRefs.length > 0
       ? ` Non-human anatomy lock: ${nonHumanRefs
@@ -2145,10 +2301,21 @@ async function executeSingleImagePreview(
     if (!prompt || typeof prompt !== "string") {
       return res.status(400).json({ error: "وصف اللوحة البصري مطلوب." });
     }
+    const parsedTarget = parsePersistTarget(reqBody?.persistTarget);
+    const isReferenceSheet =
+      parsedTarget?.kind === "character-portrait" ||
+      parsedTarget?.kind === "environment-ref" ||
+      /TURNAROUND|MODEL SHEET|ISOLATED CHARACTER REFERENCE|LOCATION TURNAROUND|3-view architectural location reference/i.test(
+        `${prompt} ${typeof compactPrompt === "string" ? compactPrompt : ""}`,
+      );
     const safePrompt = `${prompt}${imgGuardrails.pos}`;
     const safeNegative = [
       String(negativePrompt || "text, speech bubbles, letters, watermark, signature"),
-      "character sheet, turnaround sheet, model sheet, multiple views of same character, side-by-side lineup, duplicate character, split panel, collage",
+      ...(isReferenceSheet
+        ? []
+        : [
+            "character sheet, turnaround sheet, model sheet, multiple views of same character, side-by-side lineup, duplicate character, split panel, collage",
+          ]),
       imgGuardrails.neg,
     ]
       .filter(Boolean)
@@ -2190,19 +2357,32 @@ async function executeSingleImagePreview(
         } => x !== null,
       );
 
-    // Automatically slice any horizontal multi-angle turnaround sheet to ONE matching view
-    // (Front / 3-4 / Side / Back) while preserving full silhouettes for dragons/creatures.
-    const loadedCharRefs: LoadedRefImage[] = await Promise.all(
-      rawLoadedCharRefs.map(({ ref, sheetLayout, entityType }) =>
-        cropCharacterTurnaroundToSingleView(
+    // Automatically slice any horizontal multi-angle turnaround sheet into:
+    // (1) ONE matching body/outfit angle view, AND (2) ONE tight high-res FACE CROP
+    // for human characters so eyes, jawline, hair, and scars remain locked even in side/wide shots.
+    const charRefPairs = await Promise.all(
+      rawLoadedCharRefs.map(async ({ ref, sheetLayout, entityType }) => {
+        const angleRef = await cropCharacterTurnaroundToSingleView(
           ref,
           sheetLayout,
           typeof cameraAngle === "string" ? cameraAngle : undefined,
           typeof shotType === "string" ? shotType : undefined,
           entityType,
-        ),
-      ),
+        );
+        const faceRef = await extractCharacterFaceCrop(ref, sheetLayout, entityType);
+        return { angleRef, faceRef };
+      }),
     );
+
+    // Pack refs cleanly within provider slot budgets (Gemini supports up to 6 refs;
+    // Cloudflare Klein caps at 4). Always preserve lead face + lead angle + environment angle!
+    const maxTotalRefs = adapter === "cloudflare-ai" ? 4 : 6;
+    const loadedCharRefs: LoadedRefImage[] = [];
+    if (charRefPairs.length > 0) {
+      const lead = charRefPairs[0];
+      if (lead.faceRef) loadedCharRefs.push(lead.faceRef);
+      loadedCharRefs.push(lead.angleRef);
+    }
 
     let loadedEnvRef = envInput
       ? loadSafeReferenceImage(envInput.url, "environment", String(envInput.name || "موقع المشهد"), 0)
@@ -2248,11 +2428,32 @@ async function executeSingleImagePreview(
       ? loadSafeReferenceImage(styleInput.url, "style", String(styleInput.name || "مرجع إضاءة وأسلوب RAG"), 0)
       : null;
 
+    // Reserve 1 slot for the environment angle ref so mandatory landmarks always stay attached!
+    const reservedForEnv = loadedEnvRef ? 1 : 0;
+    const secondaryCharRefs: LoadedRefImage[] = [];
+    for (let i = 1; i < charRefPairs.length; i++) {
+      if (loadedCharRefs.length + secondaryCharRefs.length + reservedForEnv >= maxTotalRefs) break;
+      const pair = charRefPairs[i];
+      if (pair.faceRef) {
+        secondaryCharRefs.push(pair.faceRef);
+      } else {
+        secondaryCharRefs.push(pair.angleRef);
+      }
+      if (
+        pair.faceRef &&
+        loadedCharRefs.length + secondaryCharRefs.length + reservedForEnv < maxTotalRefs &&
+        adapter === "gemini-image"
+      ) {
+        secondaryCharRefs.push(pair.angleRef);
+      }
+    }
+
     const allLoadedRefs: LoadedRefImage[] = [
       ...loadedCharRefs,
       ...(loadedEnvRef ? [loadedEnvRef] : []),
+      ...secondaryCharRefs,
       ...(loadedStyleRef ? [loadedStyleRef] : []),
-    ];
+    ].slice(0, maxTotalRefs);
 
     if (adapter === "gemini-image") {
       const ai = getAiClient();
@@ -2290,18 +2491,20 @@ async function executeSingleImagePreview(
         }
       }
 
-      const refNames = allLoadedRefs.map((r) =>
+      const refNames = allLoadedRefs.map((r, idx) =>
         r.kind === "character"
-          ? r.entityType && r.entityType !== "human"
-            ? `مخلوق غير بشري (${r.entityType}): ${r.name} [${r.viewLabel || "REF"}]`
-            : `شخصية: ${r.name} [${r.viewLabel || "REF"}]`
+          ? r.viewLabel === "HIGH-RES FACE CROP"
+            ? `Ref#${idx + 1} [HIGH-RES FACE CROP of ${r.name}]: MATCH EYES, BROWS, NOSE, JAWLINE, HAIR & SCARS 1:1`
+            : r.entityType && r.entityType !== "human"
+              ? `Ref#${idx + 1} [NON-HUMAN ${r.entityType}: ${r.name} ${r.viewLabel || "REF"}]: KEEP EXACT BEAST ANATOMY`
+              : `Ref#${idx + 1} [OUTFIT/BODY ANGLE of ${r.name} ${r.viewLabel || "REF"}]: MATCH EXACT GARMENT COLORS & MAX 1 ACCESSORY PER SLOT (NO TWO WATCHES)`
           : r.kind === "environment"
-            ? `موقع: ${r.name}${r.viewLabel ? ` [${r.viewLabel}]` : ""}`
-            : `مرجع أسلوب/إضاءة (RAG فقط بدون نسخ الشخصيات): ${r.name}`,
+            ? `Ref#${idx + 1} [LOCATION ${r.name} ${r.viewLabel || "ANGLE"}]: PRESERVE MANDATORY LANDMARKS, ARCHITECTURE & LIGHTING`
+            : `Ref#${idx + 1} [RAG MOOD ONLY]: ${r.name} (never copy characters)`,
       );
       const refBindingText =
         refNames.length > 0
-          ? `\n[SINGLE-SCENE CONTINUITY — Draw ONE cohesive full-bleed comic panel where each attached character/creature appears ONLY ONCE inside the action, matching the selected angle reference strictly. For NON-HUMAN creatures (dragon/creature/spirit), KEEP exact beast anatomy (scales, wings, horns, claws) and NEVER draw a human face, hair, or clothing. For human characters keep face, scars, hair, and outfit colors. For environment refs preserve architecture & landmarks. For RAG style refs borrow ONLY mood, lighting, and brushwork: ${refNames.join(" | ")}]`
+          ? `\n[SINGLE-SCENE CONTINUITY LOCK — Draw ONE cohesive borderless full-bleed comic panel where each character appears ONLY ONCE. Obey gravity and cast dark contact shadows beneath every resting book/prop/foot (ZERO floating items). Preserve EXACT outfit colors and NEVER duplicate accessories (e.g. max 1 wristwatch on left wrist only). Match every face crop 1:1 and keep every fixed landmark from the location angle ref: ${refNames.join(" | ")}]`
           : "";
       const fullPrompt = `${safePrompt}${refBindingText}\nAvoid: ${safeNegative}`;
 
@@ -2410,19 +2613,24 @@ async function executeSingleImagePreview(
         const refBindings = kleinRefs.map((r, i) => {
           const slot = `Image ${i + 1}`;
           if (r.kind === "character") {
-            if (r.entityType && r.entityType !== "human") {
-              return `${slot} is NON-HUMAN ${r.entityType.toUpperCase()} "${r.name}" (matched ${r.viewLabel || "reference"}; keep beast anatomy, scales/wings/horns/claws strictly — NEVER draw as a human, NO human face, NO human hair, NO clothing)`;
+            if (r.viewLabel === "HIGH-RES FACE CROP") {
+              return `${slot}: FACE of "${r.name}" (match eyes/nose/jaw/hair/scars 1:1)`;
             }
-            return `${slot} is human character "${r.name}" (matched ${r.viewLabel || "reference"} from turnaround sheet; preserve ONLY this character's face, hair, and outfit colors from ${slot}; never swap outfits and do NOT copy the stiff standing reference pose)`;
+            if (r.entityType && r.entityType !== "human") {
+              return `${slot}: BEAST ${r.entityType} "${r.name}" (keep non-human anatomy)`;
+            }
+            return `${slot}: OUTFIT "${r.name}" (${r.viewLabel || "ref"}; exact garment colors, max 1 watch)`;
           }
           if (r.kind === "environment") {
-            return `${slot} is SINGLE clean angle of location "${r.name}" (${r.viewLabel || "establishing view"}; match architecture, lighting palette, and mood ONLY — pure borderless background, NEVER draw white frames or split panels)`;
+            return `${slot}: LOCATION "${r.name}" (${r.viewLabel || "angle"}; keep exact landmarks & architecture, borderless)`;
           }
-          return `${slot} is lighting/lineart mood reference only (never copy characters)`;
+          return `${slot}: mood/lighting only (no character copy)`;
         });
-        const bindingClause = refBindings.length > 0 ? ` Reference mapping: ${refBindings.join(". ")}.` : "";
-        const singleFramePrefix = "Single full-bleed comic panel scene, each character appears strictly once. ";
-        const maxBodyBudget = Math.max(700, 1990 - singleFramePrefix.length - bindingClause.length);
+        const bindingClause = refBindings.length > 0 ? ` Refs: ${refBindings.join("; ")}.` : "";
+        const singleFramePrefix = isReferenceSheet
+          ? ""
+          : "Single full-bleed comic panel scene, each character appears strictly once. ";
+        const maxBodyBudget = Math.max(800, 1990 - singleFramePrefix.length - bindingClause.length);
         const kleinPrompt = `${singleFramePrefix}${cleanBody.slice(0, maxBodyBudget)}${bindingClause}`
           .replace(/\s{2,}/g, " ")
           .trim()
@@ -2453,6 +2661,7 @@ async function executeSingleImagePreview(
           loadedRefs: allLoadedRefs,
           maxChars: 1950,
           includeAvoidInline: cfModel === "@cf/black-forest-labs/flux-1-schnell",
+          isReferenceSheet,
         });
         refMode = allLoadedRefs.length > 0 ? "prompt-fallback" : "text-only";
         const cfBody =
@@ -3187,21 +3396,54 @@ app.put("/api/projects", (req: Request, res: Response) => {
       return res.status(400).json({ error: "صيغة المشاريع غير صالحة." });
     }
     ensureDataDir();
-    const quarantinedProjects = incomingProjects.map((proj: { knowledgeLibrary?: KnowledgeWork[] }) => {
-      if (!Array.isArray(proj?.knowledgeLibrary)) return proj;
-      return {
-        ...proj,
-        knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(proj.knowledgeLibrary).map(
-          (w) => reconcileStaleStarterWork(w) || w,
-        ),
-      };
+    const currentRevision = readStoreRevisionSync();
+    const clientBaseRevision =
+      typeof req.body?.baseRevision === "number" && Number.isFinite(req.body.baseRevision)
+        ? req.body.baseRevision
+        : currentRevision;
+    const isStaleWrite = clientBaseRevision < currentRevision;
+    const existingProjects = isStaleWrite ? readProjectsFromStoreSync() : [];
+    const existingById = new Map(existingProjects.map((p) => [p.id, p]));
+    let mergedFromServer = false;
+
+    const quarantinedProjects = incomingProjects.map((proj: StudioProject) => {
+      const sanitizedLib = Array.isArray(proj?.knowledgeLibrary)
+        ? sanitizeAndUpgradeKnowledgeLibrary(proj.knowledgeLibrary).map(
+            (w) => reconcileStaleStarterWork(w) || w,
+          )
+        : [];
+      let nextProj: StudioProject = { ...proj, knowledgeLibrary: sanitizedLib };
+
+      const serverProj = existingById.get(proj.id);
+      if (isStaleWrite && serverProj) {
+        const merged = mergeProjectRecords(nextProj, serverProj, {
+          includeMissingEntitiesFromOther: true,
+        });
+        if (merged.changed) {
+          mergedFromServer = true;
+          nextProj = merged.project;
+        }
+      }
+      return nextProj;
     });
-    const written = writeProjectsToStoreSync(quarantinedProjects as StudioProject[]);
+
+    if (isStaleWrite) {
+      const incomingIds = new Set(quarantinedProjects.map((p) => p.id));
+      for (const sp of existingProjects) {
+        if (!incomingIds.has(sp.id)) {
+          quarantinedProjects.push(sp);
+          mergedFromServer = true;
+        }
+      }
+    }
+
+    const written = writeProjectsToStoreSync(quarantinedProjects, currentRevision);
     return res.json({
       ok: true,
       count: quarantinedProjects.length,
       revision: written.revision,
       updatedAt: written.updatedAt,
+      mergedFromServer,
     });
   } catch (err) {
     console.error("Failed writing store:", err);
@@ -3216,8 +3458,10 @@ app.post("/api/projects/patch-entity", (req: Request, res: Response) => {
     const kind = typeof req.body?.kind === "string" ? req.body.kind.trim() : "";
     const entityId = typeof req.body?.entityId === "string" ? req.body.entityId.trim() : "";
     const chapterId = typeof req.body?.chapterId === "string" ? req.body.chapterId.trim() : "";
+    const upsert = Boolean(req.body?.upsert);
+    const action = typeof req.body?.action === "string" ? req.body.action.trim() : "";
     const patch = req.body?.patch;
-    if (!projectId || !kind || !patch || typeof patch !== "object") {
+    if (!projectId || !kind || (!patch || typeof patch !== "object") && action !== "delete") {
       return res.status(400).json({ error: "بيانات التحديث المحدّد غير مكتملة." });
     }
     const projects = readProjectsFromStoreSync();
@@ -3226,26 +3470,50 @@ app.post("/api/projects/patch-entity", (req: Request, res: Response) => {
       return res.status(404).json({ error: "المشروع غير موجود على الخادم." });
     }
     const proj = projects[projIdx];
-    const today = new Date().toISOString().slice(0, 10);
+    const nowIso = new Date().toISOString();
+    const today = nowIso.slice(0, 10);
     let touched = false;
 
-    if (kind === "character" && entityId) {
+    if (kind === "project-meta" && patch && typeof patch === "object") {
+      const safePatch = { ...(patch as Record<string, unknown>) };
+      if (typeof safePatch.seriesCoverUrl === "string" && !safePatch.seriesCoverUpdatedAt) {
+        safePatch.seriesCoverUpdatedAt = nowIso;
+      }
+      projects[projIdx] = {
+        ...proj,
+        ...safePatch,
+      };
+      touched = true;
+    } else if (kind === "character" && entityId) {
+      const charPatch = { ...(patch as Record<string, unknown>) };
+      if (typeof charPatch.portraitUrl === "string" && !charPatch.portraitUpdatedAt) {
+        charPatch.portraitUpdatedAt = nowIso;
+      }
       const idx = proj.characters.findIndex((c) => c.id === entityId);
       if (idx >= 0) {
-        proj.characters[idx] = { ...proj.characters[idx], ...(patch as Record<string, unknown>) };
+        proj.characters[idx] = { ...proj.characters[idx], ...charPatch };
+        touched = true;
+      } else if (upsert && typeof charPatch.canonicalName === "string") {
+        proj.characters.push({ ...(charPatch as unknown as StudioProject["characters"][number]), id: entityId });
         touched = true;
       }
     } else if (kind === "environment" && entityId) {
+      const envPatch = { ...(patch as Record<string, unknown>) };
+      if (envPatch.referenceAngles === null) {
+        envPatch.referenceAngles = undefined;
+      }
+      if (typeof envPatch.referenceUrl === "string" && !envPatch.referenceUpdatedAt) {
+        envPatch.referenceUpdatedAt = nowIso;
+      }
       const idx = proj.environments.findIndex((e) => e.id === entityId);
       if (idx >= 0) {
-        const envPatch = { ...(patch as Record<string, unknown>) };
-        if (envPatch.referenceAngles === null) {
-          envPatch.referenceAngles = undefined;
-        }
         proj.environments[idx] = {
           ...proj.environments[idx],
           ...envPatch,
         };
+        touched = true;
+      } else if (upsert && typeof envPatch.name === "string") {
+        proj.environments.push({ ...(envPatch as unknown as StudioProject["environments"][number]), id: entityId });
         touched = true;
       }
     } else if (kind === "outfit" && entityId) {
@@ -3253,23 +3521,62 @@ app.post("/api/projects/patch-entity", (req: Request, res: Response) => {
       if (idx >= 0) {
         proj.outfits[idx] = { ...proj.outfits[idx], ...(patch as Record<string, unknown>) };
         touched = true;
+      } else if (upsert && typeof (patch as Record<string, unknown>).label === "string") {
+        proj.outfits.push({ ...(patch as unknown as StudioProject["outfits"][number]), id: entityId });
+        touched = true;
       }
     } else if (kind === "chapter" && chapterId) {
+      const chPatch = { ...(patch as Record<string, unknown>) };
+      if (typeof chPatch.coverImageUrl === "string" && !chPatch.coverUpdatedAt) {
+        chPatch.coverUpdatedAt = nowIso;
+      }
       const idx = proj.chapters.findIndex((ch) => ch.id === chapterId);
       if (idx >= 0) {
-        proj.chapters[idx] = { ...proj.chapters[idx], ...(patch as Record<string, unknown>) };
+        proj.chapters[idx] = { ...proj.chapters[idx], ...chPatch };
+        touched = true;
+      } else if (upsert && typeof chPatch.title === "string") {
+        proj.chapters.push({ ...(chPatch as unknown as StudioProject["chapters"][number]), id: chapterId });
         touched = true;
       }
     } else if (kind === "panel" && chapterId && entityId) {
+      const panPatch = { ...(patch as Record<string, unknown>) };
+      if (typeof panPatch.imageUrl === "string" && !panPatch.imageUpdatedAt) {
+        panPatch.imageUpdatedAt = nowIso;
+      }
       const chIdx = proj.chapters.findIndex((ch) => ch.id === chapterId);
       if (chIdx >= 0) {
         const pIdx = proj.chapters[chIdx].panels.findIndex((pan) => pan.id === entityId);
         if (pIdx >= 0) {
           proj.chapters[chIdx].panels[pIdx] = {
             ...proj.chapters[chIdx].panels[pIdx],
-            ...(patch as Record<string, unknown>),
+            ...panPatch,
           };
           touched = true;
+        } else if (upsert) {
+          proj.chapters[chIdx].panels.push({
+            ...(panPatch as unknown as StudioProject["chapters"][number]["panels"][number]),
+            id: entityId,
+          });
+          touched = true;
+        }
+      }
+    } else if (kind === "knowledge-work" && entityId) {
+      if (action === "delete") {
+        const prevLen = proj.knowledgeLibrary.length;
+        proj.knowledgeLibrary = proj.knowledgeLibrary.filter((w) => w.id !== entityId);
+        touched = proj.knowledgeLibrary.length !== prevLen;
+      } else if (patch && typeof patch === "object") {
+        const wPatch = patch as Record<string, unknown>;
+        const idx = proj.knowledgeLibrary.findIndex((w) => w.id === entityId);
+        if (idx >= 0) {
+          proj.knowledgeLibrary[idx] = { ...proj.knowledgeLibrary[idx], ...wPatch };
+          touched = true;
+        } else if (upsert && typeof wPatch.title === "string") {
+          proj.knowledgeLibrary.unshift({ ...(wPatch as unknown as KnowledgeWork), id: entityId });
+          touched = true;
+        }
+        if (touched) {
+          proj.knowledgeLibrary = sanitizeAndUpgradeKnowledgeLibrary(proj.knowledgeLibrary);
         }
       }
     }
@@ -3277,7 +3584,7 @@ app.post("/api/projects/patch-entity", (req: Request, res: Response) => {
     if (!touched) {
       return res.status(404).json({ error: "العنصر المطلوب تحديثه غير موجود على الخادم." });
     }
-    proj.updatedAt = today;
+    projects[projIdx].updatedAt = today;
     const written = writeProjectsToStoreSync(projects);
     return res.json({ ok: true, revision: written.revision, updatedAt: written.updatedAt });
   } catch (err) {
@@ -4239,33 +4546,27 @@ app.post("/api/rag/approve", async (req: Request, res: Response) => {
 
     const approvedWork = approved.work;
 
-    // Immediately persist the approved work into studio-store.json so a reload cannot revert it.
+    // Immediately persist the approved work into studio-store.json with monotonic revision so a reload cannot revert it.
+    let storeRevision: number | undefined;
     if (projectId && fs.existsSync(STORE_PATH)) {
       try {
-        const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf-8"));
-        if (Array.isArray(parsed?.projects)) {
-          let touched = false;
-          const nextProjects = parsed.projects.map((proj: { id?: string; knowledgeLibrary?: KnowledgeWork[] }) => {
-            if (proj?.id !== projectId || !Array.isArray(proj?.knowledgeLibrary)) return proj;
-            touched = true;
-            const exists = proj.knowledgeLibrary.some((w) => w.id === approvedWork.id);
-            const mergedLib = exists
-              ? proj.knowledgeLibrary.map((w) => (w.id === approvedWork.id ? approvedWork : w))
-              : [approvedWork, ...proj.knowledgeLibrary];
-            return {
-              ...proj,
-              knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
-            };
-          });
-          if (touched) {
-            const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
-            fs.writeFileSync(
-              tmpPath,
-              JSON.stringify({ updatedAt: new Date().toISOString(), projects: nextProjects }, null, 2),
-              "utf-8",
-            );
-            fs.renameSync(tmpPath, STORE_PATH);
-          }
+        const projects = readProjectsFromStoreSync();
+        let touched = false;
+        const nextProjects = projects.map((proj) => {
+          if (proj?.id !== projectId || !Array.isArray(proj?.knowledgeLibrary)) return proj;
+          touched = true;
+          const exists = proj.knowledgeLibrary.some((w) => w.id === approvedWork.id);
+          const mergedLib = exists
+            ? proj.knowledgeLibrary.map((w) => (w.id === approvedWork.id ? approvedWork : w))
+            : [approvedWork, ...proj.knowledgeLibrary];
+          return {
+            ...proj,
+            knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
+          };
+        });
+        if (touched) {
+          const written = writeProjectsToStoreSync(nextProjects);
+          storeRevision = written.revision;
         }
       } catch (persistErr) {
         console.error("Failed persisting approved RAG work:", persistErr);
@@ -4283,6 +4584,7 @@ app.post("/api/rag/approve", async (req: Request, res: Response) => {
       work: approvedWork,
       createdChunksCount: approved.createdChunksCount ?? 0,
       totalChunksCount: approved.totalChunksCount ?? 0,
+      storeRevision,
       overview: getRagOverviewStats(nextLibrary),
     });
   } catch (err) {
@@ -4304,6 +4606,7 @@ app.post("/api/rag/index-text", async (req: Request, res: Response) => {
       textContent,
       previousFilePath: previousFilePath ? String(previousFilePath) : null,
     });
+    let storeRevision: number | undefined;
     if (
       typeof projectId === "string" &&
       projectId.trim() &&
@@ -4313,48 +4616,41 @@ app.post("/api/rag/index-text", async (req: Request, res: Response) => {
       fs.existsSync(STORE_PATH)
     ) {
       try {
-        const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf-8"));
-        if (Array.isArray(parsed?.projects)) {
-          let touched = false;
-          const persistedWork: KnowledgeWork = {
-            ...(work as KnowledgeWork),
-            collection: collection as RagCollection,
-            hasFullText: true,
-            filePath: indexed.filePath,
-            sha256: indexed.sha256,
-            byteSize: indexed.byteSize,
-            chunksCount: indexed.chunks.length,
-            indexedModel: indexed.indexedModel,
-            indexedAt: indexed.indexedAt,
-            rightsStatus: "pending",
-            permissions: {
-              ...(work as KnowledgeWork).permissions,
-              storeFull: true,
-              analyze: true,
-              retrieveInGeneration: false,
-            },
+        const projects = readProjectsFromStoreSync();
+        let touched = false;
+        const persistedWork: KnowledgeWork = {
+          ...(work as KnowledgeWork),
+          collection: collection as RagCollection,
+          hasFullText: true,
+          filePath: indexed.filePath,
+          sha256: indexed.sha256,
+          byteSize: indexed.byteSize,
+          chunksCount: indexed.chunks.length,
+          indexedModel: indexed.indexedModel,
+          indexedAt: indexed.indexedAt,
+          rightsStatus: "pending",
+          permissions: {
+            ...(work as KnowledgeWork).permissions,
+            storeFull: true,
+            analyze: true,
+            retrieveInGeneration: false,
+          },
+        };
+        const nextProjects = projects.map((proj) => {
+          if (proj?.id !== projectId.trim() || !Array.isArray(proj?.knowledgeLibrary)) return proj;
+          touched = true;
+          const mergedLib = [
+            persistedWork,
+            ...proj.knowledgeLibrary.filter((k) => k.id !== persistedWork.id),
+          ];
+          return {
+            ...proj,
+            knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
           };
-          const nextProjects = parsed.projects.map((proj: { id?: string; knowledgeLibrary?: KnowledgeWork[] }) => {
-            if (proj?.id !== projectId.trim() || !Array.isArray(proj?.knowledgeLibrary)) return proj;
-            touched = true;
-            const mergedLib = [
-              persistedWork,
-              ...proj.knowledgeLibrary.filter((k) => k.id !== persistedWork.id),
-            ];
-            return {
-              ...proj,
-              knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
-            };
-          });
-          if (touched) {
-            const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
-            fs.writeFileSync(
-              tmpPath,
-              JSON.stringify({ updatedAt: new Date().toISOString(), projects: nextProjects }, null, 2),
-              "utf-8",
-            );
-            fs.renameSync(tmpPath, STORE_PATH);
-          }
+        });
+        if (touched) {
+          const written = writeProjectsToStoreSync(nextProjects);
+          storeRevision = written.revision;
         }
       } catch (persistErr) {
         console.error("Failed persisting indexed RAG work:", persistErr);
@@ -4368,6 +4664,7 @@ app.post("/api/rag/index-text", async (req: Request, res: Response) => {
       purgedChunkIds: indexed.purgedChunkIds,
       indexedModel: indexed.indexedModel,
       indexedAt: indexed.indexedAt,
+      storeRevision,
     });
   } catch (err) {
     console.error("RAG index-text error:", err);
@@ -5267,12 +5564,29 @@ app.post("/api/studio/reconcile-transition-bridge", async (req: Request, res: Re
 
 app.post("/api/studio/generate-chapter-plan", async (req: Request, res: Response) => {
   try {
-    const { projectTitle, chapterNumber, chapterTitle, goalHint, prevRecap, canonFacts, characters, environments, avoids, targetPanelCount, providerId, modelOverride, runId, ragSnippets } = req.body ?? {};
+    const {
+      projectTitle,
+      chapterNumber,
+      chapterTitle,
+      goalHint,
+      prevRecap,
+      canonFacts,
+      characters,
+      environments,
+      avoids,
+      targetPanelCount,
+      arcContext,
+      providerId,
+      modelOverride,
+      runId,
+      ragSnippets,
+    } = req.body ?? {};
     if (!chapterTitle || !chapterNumber) {
       return res.status(400).json({ error: "رقم الفصل وعنوانه مطلوبان." });
     }
     const clampedTargetPanels = Math.min(23, Math.max(8, Number(targetPanelCount) || 13));
     const idealSceneCount = clampedTargetPanels <= 13 ? "2 إلى 3 مشاهد مركزة" : clampedTargetPanels <= 17 ? "3 إلى 4 مشاهد" : "4 إلى 6 مشاهد";
+    const typedArc = arcContext as ArcChapterBlueprintContext | undefined;
 
     const schema = {
       type: "object",
@@ -5290,31 +5604,95 @@ app.post("/api/studio/generate-chapter-plan", async (req: Request, res: Response
               title: { type: "string" },
               locationName: { type: "string" },
               timeOfDay: { type: "string" },
+              clockTime: { type: "string" },
+              entryTransition: { type: "string" },
+              requiredProps: { type: "array", items: { type: "string" } },
+              causalLink: { type: "string" },
               charactersInScene: { type: "array", items: { type: "string" } },
               conflict: { type: "string" },
               outcomeShift: { type: "string" },
               panelBudget: { type: "integer" },
             },
-            required: ["title", "locationName", "timeOfDay", "charactersInScene", "conflict", "outcomeShift", "panelBudget"],
+            required: [
+              "title",
+              "locationName",
+              "timeOfDay",
+              "clockTime",
+              "entryTransition",
+              "requiredProps",
+              "causalLink",
+              "charactersInScene",
+              "conflict",
+              "outcomeShift",
+              "panelBudget",
+            ],
           },
         },
       },
       required: ["objective", "arcFunction", "closingHook", "allowedReveals", "continuityRequirements", "scenes"],
     };
 
-    const result = await runStructuredProvider(
+    const arcDirectiveBlock = typedArc?.chapterBeat
+      ? `
+الالتزام الصارم بقوس القصة والمخطط العام (إلزامي دون تحريف الحبكة):
+- القوس الفعلي: «${typedArc.arcName}» (${typedArc.arcRangeLabel || "الموسم الأول"}).
+- قانون القوس الحاكم: ${typedArc.scientificOrWorldRule || "الالتزام التام بقواعد العالم ومنع الخوارق غير المقررة"}.
+- نبضة الفصل ${chapterNumber} الرسمية من المخطط العام («${typedArc.chapterBeat.title}»):
+  * الحدث الأساسي الملزم: ${typedArc.chapterBeat.plotBeat}
+  * جسر الدخول من الفصل السابق (transitionIn): ${typedArc.chapterBeat.transitionIn || "افتتاحية منضبطة حسب المخطط"}
+  * جسر الخروج نحو الفصل التالي (transitionOut): ${typedArc.chapterBeat.transitionOut || "خاتمة معلقة مطابقة للمخطط"}
+- ${typedArc.nextChapterBeatTitle ? `حدود الكشف: ممنوع حرق أحداث الفصل التالي «${typedArc.nextChapterBeatTitle}» أو إنهاء اللغز مبكرًا.` : "التزم بنطاق هذا الفصل فقط دون استباق النهاية."}
+- ${typedArc.expectedPropsFromBeat?.length ? `أغراض مرئية إلزامية مستخلصة من نبضة الفصل (يجب تضمينها في requiredProps والمشاهد): ${typedArc.expectedPropsFromBeat.join("، ")}.` : ""}`
+      : `التزم التزامًا صارمًا بـ canonFacts وقانون العالم والاتساق الدرامي في arcContext إن وُجد.`;
+
+    const result = await runStructuredProvider<{
+      objective?: string;
+      arcFunction?: string;
+      closingHook?: string;
+      allowedReveals?: string[];
+      continuityRequirements?: string[];
+      scenes?: Array<{
+        id?: string;
+        title: string;
+        locationName: string;
+        timeOfDay: string;
+        clockTime?: string;
+        entryTransition?: string;
+        requiredProps?: unknown;
+        causalLink?: string;
+        charactersInScene?: string[];
+        conflict: string;
+        outcomeShift: string;
+        panelBudget?: number;
+      }>;
+    }>(
       resolveProviderId(providerId),
-      `أنت مخطط فصول مانهوا وويب تون محترف (كاتب + مخرج). صمّم خطة الفصل ${chapterNumber} لتُرسَم بالضبط في ${clampedTargetPanels} لوحة كاملة دون بتر أو حشو (${idealSceneCount} متسلسلة من الافتتاح إلى الخاتمة المعلقة):
-1. افتتح الفصل بـ Cold Open فوري (خطر أو انقلاب في أول 2–3 لوحات).
-2. وزّع لوحات الفصل على المشاهد عبر حقل panelBudget بحيث يكون مجموع panelBudget لجميع المشاهد مساويًا لـ ${clampedTargetPanels} بالضبط، ويغطي الافتتاح ← التصاعد ← الذروة ← الخاتمة المعلقة (Cliffhanger) في آخر مشهد.
-3. التزم بـ canonFacts ومصفوفة معرفة الشخصيات وحدد أسماء المواقع والشخصيات بدقة لضمان ثباتها عبر كل اللوحات.`,
-      `${JSON.stringify({ projectTitle, chapterNumber, chapterTitle, targetPanelCount: clampedTargetPanels, goalHint, prevRecap, canonFacts, characters, environments, avoids }, null, 2)}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
+      `أنت مخطط فصول مانهوا وويب تون محترف (كاتب + مخرج) ومحرّر استمرارية صارم. صمّم خطة الفصل ${chapterNumber} لتُرسَم بالضبط في ${clampedTargetPanels} لوحة كاملة دون بتر أو حشو (${idealSceneCount} متسلسلة من الافتتاح إلى الخاتمة المعلقة):
+${arcDirectiveBlock}
+قواعد التسلسل الزمني والسببية المرئية (ملزمة في كل مشهد):
+1. افتتح الفصل بـ Cold Open فوري مطابق لنبضة القوس في أول 2–3 لوحات.
+2. **التوقيت الساعي الدقيق (clockTime)**: ضع لكل مشهد توقيتًا رقميًا متصاعدًا بصيغة HH:MM (مثل 23:52 ثم 23:57 ثم 00:02) يحترم التوقيت السابق ولا يرتد للخلف.
+3. **وسيلة الوصول والانتقال الفيزيائي (entryTransition)**: ممنوع انتقال الشخصيات فجأة داخل المكان (لا Teleportation)! اذكر في كل مشهد — خاصة المشهد 1 أو عند تغيّر الموقع — كيف وصلت الشخصية جسديًا إلى الموقع (مثل: «يوقف طارق سيارته في شارع جانبي مطفأ المصابيح ويركض تحت المطر نحو البوابة الجانبية» أو «يدلفان عبر الدرج المعدني الصدئ إلى الرصيف الرابع»).
+4. **الأغراض المرئية الإلزامية (requiredProps)**: اذكر في مصفوفة واضحة كل غرض أو شاشة أو دليل يجب رؤيته في اللوحة (مثل: «شاشة هاتف طارق المضيئة تعرض الرسالة النصية»، «صورة التذكرة المخرومة»، «ساعة الجيب المتوقفة عند 23:49»، «المصباح اليدوي») حتى لا تسقط أثناء الكتابة والرسم.
+5. **الرابط السببي (causalLink)**: اكتب جملة دقيقة تشرح كيف يقود الحدث السابق/الساعة/الرسالة إلى هذا المشهد فيزيائيًا وزمنيًا.
+6. وزّع لوحات الفصل على المشاهد عبر حقل panelBudget بحيث يكون مجموع panelBudget لجميع المشاهد مساويًا لـ ${clampedTargetPanels} بالضبط، والتزم بأسماء المواقع والشخصيات في الموسوعة وقاعدة القوس الحاكمة.`,
+      `${JSON.stringify({ projectTitle, chapterNumber, chapterTitle, targetPanelCount: clampedTargetPanels, goalHint, prevRecap, arcContext: typedArc, canonFacts, characters, environments, avoids }, null, 2)}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "chapter-plan-v6.0-paced",
+      "chapter-plan-v7.0-arc-causal",
       runId ? String(runId) : undefined,
       "medium",
       typeof modelOverride === "string" ? modelOverride : undefined,
+      (d) => Boolean(d && Array.isArray(d.scenes) && d.scenes.length > 0),
     );
+
+    const planData = result?.data;
+    if (!planData || !Array.isArray(planData.scenes) || planData.scenes.length === 0) {
+      return res.status(502).json({
+        error: "أرجع مزود الذكاء خطة ناقصة بدون مشاهد. أعد المحاولة أو بدّل النموذج من الإعدادات.",
+      });
+    }
+
+    planData.scenes = normalizePlanScenesWithCausality(planData.scenes, typedArc);
 
     res.json(result);
   } catch (err) {
@@ -5324,7 +5702,7 @@ app.post("/api/studio/generate-chapter-plan", async (req: Request, res: Response
 
 app.post("/api/studio/draft-chapter", async (req: Request, res: Response) => {
   try {
-    const { projectTitle, chapterNumber, chapterTitle, plan, planApproved, prevRecap, canonFacts, characters, outfits, environments, avoids, tone, targetPanelCount, providerId, modelOverride, runId, ragSnippets } = req.body ?? {};
+    const { projectTitle, chapterNumber, chapterTitle, plan, planApproved, arcContext, prevRecap, canonFacts, characters, outfits, environments, avoids, tone, targetPanelCount, providerId, modelOverride, runId, ragSnippets } = req.body ?? {};
     if (!planApproved) {
       return res.status(409).json({
         error: "بوابة الجودة: لا يمكن صياغة مسودة الفصل قبل اعتماد خطة الفصل صراحةً من الكاتب.",
@@ -5335,6 +5713,7 @@ app.post("/api/studio/draft-chapter", async (req: Request, res: Response) => {
       return res.status(400).json({ error: "خطة الفصل مطلوبة قبل التوليد." });
     }
     const clampedTargetPanels = Math.min(23, Math.max(8, Number(targetPanelCount) || 13));
+    const typedArc = arcContext as ArcChapterBlueprintContext | undefined;
 
     const schema = {
       type: "object",
@@ -5360,15 +5739,19 @@ app.post("/api/studio/draft-chapter", async (req: Request, res: Response) => {
     const result = await runStructuredProvider(
       resolveProviderId(providerId),
       `أنت كاتب سيناريو ومخرج مانهوا محترف بالعربية. صُغ مسودة الفصل ${chapterNumber || 1} مضبوطة الإيقاع وغنية بالتوجيه الإخراجي لتغطي جميع مشاهد الخطة المعتمدة في ${clampedTargetPanels} نبضة/لوحة بصرية مترابطة بالضبط (احترم panelBudget في كل مشهد بحيث تبدأ بالخطاف الافتتاحي وتصل إلى نهاية التشويق المعلقة في الخاتمة دون إطالة زائدة أو بتر).
+- **الالتزام الصارم بالقوس الزمني والسببية المرئية**:
+  * التزم بقانون القوس (${typedArc?.scientificOrWorldRule || "الالتزام بقواعد العالم"}) وبنبضة الفصل المقررة دون تحريف أو حرق لأحداث الفصول اللاحقة.
+  * أظهر في بداية كل مشهد التوقيت الساعي (clockTime) وجسّد **وسيلة الوصول والانتقال الفيزيائي (entryTransition)** بصريًا (مثل: ترجل من سيارة أو ركض أو فتح باب/درج — ممنوع ظهور الشخصية فجأة في قلب الموقع دون مشهد انتقال!).
+  * أظهر كل غرض في **requiredProps** مرئيًا في يد الشخصية أو لقطة مقربة له (مثل: إضاءة شاشة الهاتف لعرض الرسالة النصية وصورة التذكرة المخرومة بدل الاكتفاء بذكر «وصلته رسالة» أو «معه تذكرة» كلاميًا).
 - ممنوع الشرح الإنشائي البطيء أو الحوار الطويل أو الوصف الفضفاض للوقوف الجامد.
 - في كل نبضة/مشهد اذكر بدقة وترابط فيزيائي:
   1) الموقع والطبقة المكانية (مقدمة / وسط / خلفية) واتجاه الكاميرا والزاوية (تأسيسية، عكسية، عمق، قريبة، منخفضة، علوية).
   2) حركة الجسد والكتفين والالتفاتة، وماذا تفعل **كل يد** بالضبط (أي يد تحمل الغرض وأي يد مستندة أو متوازنة) — نوّع حركة اليدين والوضعيات بين كل لقطة والتي تليها.
   3) الحالة الشعورية الدقيقة في العينين والحاجبين وتدرّج الإضاءة الموحّد مع ورقة الموقع.
 - كل فقاعة حوار أو مونولوج بين 3 إلى 10 كلمات فقط، والتزم بالحقائق المقفلة وأزياء الشخصيات والإصابات والأغراض المحمولة.`,
-      `${JSON.stringify({ projectTitle, chapterNumber, chapterTitle, tone, targetPanelCount: clampedTargetPanels, plan, prevRecap, canonFacts, characters, outfits, environments, avoids }, null, 2)}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
+      `${JSON.stringify({ projectTitle, chapterNumber, chapterTitle, tone, targetPanelCount: clampedTargetPanels, plan, arcContext: typedArc, prevRecap, canonFacts, characters, outfits, environments, avoids }, null, 2)}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "chapter-draft-v7.0-blocking-rich",
+      "chapter-draft-v8.0-causal",
       runId ? String(runId) : undefined,
       "high",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5382,7 +5765,7 @@ app.post("/api/studio/draft-chapter", async (req: Request, res: Response) => {
 
 app.post("/api/studio/audit-continuity", async (req: Request, res: Response) => {
   try {
-    const { chapterNumber, textToAudit, canonFacts, characters, outfits, avoids, providerId, modelOverride, runId } = req.body ?? {};
+    const { chapterNumber, textToAudit, chapterPlan, arcContext, canonFacts, characters, outfits, avoids, providerId, modelOverride, runId } = req.body ?? {};
     if (!textToAudit || typeof textToAudit !== "string") {
       return res.status(400).json({ error: "النص المراد فحصه مطلوب." });
     }
@@ -5411,15 +5794,16 @@ app.post("/api/studio/audit-continuity", async (req: Request, res: Response) => 
 
     const result = await runStructuredProvider(
       resolveProviderId(providerId),
-      `أنت مدقق استمرارية (Continuity Editor) صارم ومخرج مانهوا. قارن النص بالحقائق المقفلة ومصفوفة معرفة الشخصيات وصلاحية الأزياء والإصابات وقائمة المحظورات، ودقّق أيضًا:
-1) استمرارية اليدين والأغراض (هل انتقل غرض من يد إلى أخرى فجأة أو اختفى؟ هل استمرت الإصابة على نفس الطرف؟).
-2) الاستمرارية المكانية (اتجاه المداخل والمخارج، يسار/يمين المشهد، وتوحيد الطقس والإضاءة والزمن مع ورقة الموقع).
-3) نقص التفاصيل الإخراجية (المشاهد التي لا توضّح حركة الجسد أو وضع اليدين أو الزاوية وقد تسبب تكرار وضعيات أو أخطاء رسم في الخطوة 3).
-4) تكرار نفس حركة اليد أو الوقوف الجامد في لقطتين متتاليتين.
+      `أنت مدقق استمرارية (Continuity Editor) صارم ومخرج مانهوا. قارن النص بخطة الفصل (chapterPlan) وسياق القوس (arcContext) والحقائق المقفلة ومصفوفة معرفة الشخصيات وصلاحية الأزياء والإصابات وقائمة المحظورات، ودقّق أيضًا:
+1) التوافق مع القوس والمخطط الزمني (هل سقطت ساعة clockTime أو حدث ارتداد زمني؟ هل ظهرت وسيلة الوصول entryTransition لكل مشهد عند الانتقال أم انتقلت الشخصية فجأة بلا رابط سببي؟).
+2) ظهور الأغراض المرئية الإلزامية (requiredProps مثل الهاتف وشاشة الرسالة أو التذكرة أو ساعة الجيب) وعدم تحوّلها إلى إشارة كلامية مخفية.
+3) استمرارية اليدين والأغراض (هل انتقل غرض من يد إلى أخرى فجأة أو اختفى؟ هل استمرت الإصابة على نفس الطرف؟).
+4) الاستمرارية المكانية (اتجاه المداخل والمخارج، يسار/يمين المشهد، وتوحيد الطقس والإضاءة والزمن مع ورقة الموقع).
+5) نقص التفاصيل الإخراجية أو تكرار نفس حركة اليد أو الوقوف الجامد في لقطتين متتاليتين.
 القيمة المسموحة لـ severity هي: error أو warning أو note. أعطِ اقتراحًا عمليًا مباشرًا قابلًا للتطبيق داخل كل suggestion.`,
-      `${JSON.stringify({ chapterNumber, textToAudit, canonFacts, characters, outfits, avoids }, null, 2)}${formatGuardrailsBlock(req.body?.guardrails)}`,
+      `${JSON.stringify({ chapterNumber, textToAudit, chapterPlan, arcContext, canonFacts, characters, outfits, avoids }, null, 2)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "continuity-audit-v3.0-spatial-hands",
+      "continuity-audit-v4.0-arc-causal",
       runId ? String(runId) : undefined,
       "medium",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5436,6 +5820,7 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
     const {
       chapterNumber,
       chapterPlan,
+      arcContext,
       draftText,
       characters,
       outfits,
@@ -5541,29 +5926,28 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
     const result = await runStructuredProvider<{ panels?: unknown[] }>(
       resolveProviderId(providerId),
       `أنت مخرج فني ورسام ستوريبورد مانهوا عمودية محترف. قسّم كامل الفصل ${chapterNumber || 1} إلى ${clampedCount} لوحة متسلسلة بالضبط (يجب أن يكون طول مصفوفة panels مساويًا لـ ${clampedCount} بالضبط — لا أقل ولا أكثر) بحيث تغطي اللوحات الـ ${clampedCount} **كل مشاهد الفصل من الافتتاح إلى الخاتمة المعلقة (Cliffhanger)** دون بتر النهاية:
-1. توزيع القوس على ${clampedCount} لوحة: وزّع sceneIndex نسبيًا على كل مشاهد chapterPlan.scenes (احترم panelBudget إن وجد) — اللوحة 1..2 للخطاف الافتتاحي، الوسط للتصاعد والتحول، واللوحة ${clampedCount} حتمًا لذروة نهاية الفصل.
+1. توزيع القوس على ${clampedCount} لوحة والربط السببي للمشاهد:
+   - وزّع sceneIndex نسبيًا على كل مشاهد chapterPlan.scenes (1..N) مع احترام panelBudget، بحيث تكون اللوحة 1..2 للخطاف الافتتاحي واللوحة ${clampedCount} لخاتمة التشويق المعلقة.
+   - في أول لوحة من كل sceneIndex (خاصة المشهد 1 أو عند انتقال الموقع) جسّد **وسيلة الوصول والانتقال (entryTransition)** والتوقيت الساعي (clockTime) بصريًا داخل action وenglishVisualPrompt.
+   - أظهر كل غرض في **requiredProps** لكل مشهد داخل handAndPropAction وenglishVisualPrompt (مثل: close-up of glowing smartphone screen displaying urgent message أو punched yellow ticket in hand أو stopped pocket watch showing 23:49) ولا تحذف أي غرض محوري.
 2. تشابك اللوحات المتتالية (Visual & Motion Interlocking):
    - اجعل priorState في كل لوحة امتدادًا مباشرًا لـ resultingState في اللوحة السابقة لها، وثبّت blockingAxis (مثل left-to-right / right-to-left) واتجاه الضوء داخل كل مشهد.
    - بادل بين اللقطات وفق motionRules: Wide Establishing ← Over-the-Shoulder ← Dutch-Tilt Action ← Extreme Close-Up ← Silent Reaction ← Impact/Cliffhanger.
 3. الحوار والفقاعات: 3 إلى 10 كلمات فقط للفقاعة، بحد أقصى فقاعتين للوحة، مع ترك لوحات صامتة مشحونة بالتوتر.
 4. قواعد الربط والتوجيه الفني (englishVisualPrompt):
    - ضع معرّفات الشخصيات الظاهرة فعليًا في اللوحة فقط داخل characterIds (1–3 شخصيات كحد أقصى)، وenvironmentId المطابق، وoutfitId المناسب لهذا الفصل.
-   - اكتب englishVisualPrompt بإنجليزية مركزة (300–450 حرفًا): حدد الزاوية الدقيقة (front / 3-4 / side profile / low-angle / dutch-angle / from-behind)، ميكانيكا الجسد المتحركة (انحناء، اندفاع، التواء الكتفين — ممنوع الوقوف الجامد)، تفاصيل الموقع المعمارية، واتجاه الإضاءة، بأسلوب dark-fantasy anime cel-shaded illustration وبسماء أو ظل نظيف في أعلى 25% من الإطار.
+   - اكتب englishVisualPrompt بإنجليزية مركزة (300–450 حرفًا): حدد الزاوية الدقيقة (front / 3-4 / side profile / low-angle / dutch-angle / from-behind)، ميكانيكا الجسد المتحركة (انحناء، اندفاع، التواء الكتفين — ممنوع الوقوف الجامد)، تفاصيل الموقع المعمارية، الأغراض الإلزامية، واتجاه الإضاءة، بأسلوب dark-fantasy anime cel-shaded illustration وبسماء أو ظل نظيف في أعلى 25% من الإطار.
    - ممنوع كتابة كلمات مثل Korean أو manhwa أو webtoon أو speech bubbles أو dialogue boxes أو No text داخل englishVisualPrompt.
 5. حشود ومارة الخلفية (backgroundExtras): اختر بعناية نوع الحشد المناسب للبيئة (silhouetted-pedestrians للشارع والمدينة، busy-street-market للسوق والميدان، patrolling-guards للأمن والأسوار، tavern-guild-patrons للحانات والنقابات، scholars-alchemists للمعامل والأبحاث، distant-battle-troops للمعارك الحربية، أو none للمشاهد الانفرادية والسرية) لمنع الفراغ أو استنساخ البطل بالخلفية.
-6. حالة الزي (outfitWearCondition) والمبدأ العلمي (scientificPrinciple): حدد تآكل الزي (pristine / battle-damaged / ash-stained / stealth-hooded) والمبدأ الفيزيائي/العلمي الحاكم للحركة أو التفاعل (مثل: انكسار الضوء، حفظ العزم، التوصيل الحراري).
-7. زاوية مرجع الموقع (environmentAngle): اختر بدقة الزاوية الأنسب لكل لوحة من ورقة الموقع متعددة الزوايا:
-   - establishing: للقطات التأسيسية الواسعة وافتتاح المشهد.
-   - reverse: لقطات فوق الكتف، الخلف، البوابات/المداخل، والحوار العكسي.
-   - depth: للقطات المنخفضة/العلوية، الجسور، الأنفاق، السكك، المطاردة، والعمق الدرامي.
-8. قفل التشريح وتنويع اليدين (poseDirective و handAndPropAction):
-   - اكتب poseDirective بإنجليزية مركزة تصف ميل الكتفين وتوزيع الوزن والالتواء الطبيعي (ممنوع الوقوف المتماثل الجامد).
-   - اكتب handAndPropAction بإنجليزية دقيقة تفصل بين اليد النشطة (التي تمسك الغرض بخمس أصابع طبيعية) واليد الثانوية الموازنة/المستندة — وممنوع تكرار نفس حركة اليد أو الوضعية في لوحتين متتاليتين!`,
+6. حالة الزي (outfitWearCondition) والمبدأ العلمي (scientificPrinciple): حدد تآكل الزي (pristine / battle-damaged / ash-stained / stealth-hooded) والمبدأ الفيزيائي/العلمي الحاكم للحركة أو التفاعل، مع احترام قاعدة القوس الحاكمة في arcContext.
+7. زاوية مرجع الموقع (environmentAngle): اختر بدقة الزاوية الأنسب لكل لوحة من ورقة الموقع متعددة الزوايا (establishing / reverse / depth).
+8. قفل التشريح وتنويع اليدين (poseDirective و handAndPropAction): اكتب poseDirective وhandAndPropAction بإنجليزية دقيقة تفصل بين اليد النشطة (التي تمسك الغرض بخمس أصابع طبيعية) واليد الثانوية الموازنة/المستندة — وممنوع تكرار نفس حركة اليد أو الوضعية في لوحتين متتاليتين!`,
       `${JSON.stringify(
         {
           chapterNumber: chapterNumber || 1,
           targetPanelCount: clampedCount,
           chapterPlan,
+          arcContext,
           draftText,
           characters,
           outfits,
@@ -5575,7 +5959,7 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
         2,
       )}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "storyboard-v8.0-angle-anatomy",
+      "storyboard-v9.0-causal-props",
       runId ? String(runId) : undefined,
       "high",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5820,6 +6204,227 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
     res.json(result);
   } catch (err) {
     sendProviderError(res, err);
+  }
+});
+
+app.post("/api/studio/inspect-panel", async (req: Request, res: Response) => {
+  try {
+    const panelImageUrl =
+      typeof req.body?.panelImageUrl === "string" ? req.body.panelImageUrl.trim() : "";
+    if (!panelImageUrl) {
+      return res.status(400).json({ error: "صورة اللوحة مطلوبة للفحص البصري." });
+    }
+    const panelLoaded = loadSafeReferenceImage(panelImageUrl, "style", "panel", 0);
+    if (!panelLoaded) {
+      return res.status(404).json({ error: "تعذّر العثور على صورة اللوحة محليًا على الخادم." });
+    }
+
+    const charRefsRaw = Array.isArray(req.body?.characterReferences)
+      ? (req.body.characterReferences as RefImageInput[])
+      : [];
+    const envRefRaw =
+      req.body?.environmentReference && typeof req.body.environmentReference === "object"
+        ? (req.body.environmentReference as RefImageInput)
+        : null;
+
+    const comparisonImages: Array<{ label: string; ref: LoadedRefImage }> = [];
+    for (let i = 0; i < Math.min(2, charRefsRaw.length); i++) {
+      const c = charRefsRaw[i];
+      if (!c?.url) continue;
+      const loaded = loadSafeReferenceImage(c.url, "character", String(c.name || `شخصية ${i + 1}`), i);
+      if (!loaded) continue;
+      const faceCrop = await extractCharacterFaceCrop(loaded, c.sheetLayout, c.entityType);
+      if (faceCrop) {
+        comparisonImages.push({ label: `Reference FACE CROP of ${loaded.name}`, ref: faceCrop });
+      }
+      const angleCrop = await cropCharacterTurnaroundToSingleView(
+        loaded,
+        c.sheetLayout,
+        undefined,
+        undefined,
+        c.entityType,
+      );
+      comparisonImages.push({ label: `Reference OUTFIT/ANGLE of ${loaded.name}`, ref: angleCrop });
+    }
+    if (envRefRaw?.url) {
+      const loadedEnv = loadSafeReferenceImage(
+        envRefRaw.url,
+        "environment",
+        String(envRefRaw.name || "الموقع"),
+        0,
+      );
+      if (loadedEnv) {
+        comparisonImages.push({ label: `Reference ENVIRONMENT ANGLE of ${loadedEnv.name}`, ref: loadedEnv });
+      }
+    }
+
+    const expectedOutfitSummary =
+      typeof req.body?.expectedOutfitSummary === "string" ? req.body.expectedOutfitSummary : "";
+    const expectedLandmarks = Array.isArray(req.body?.expectedLandmarks)
+      ? (req.body.expectedLandmarks as string[]).slice(0, 8)
+      : [];
+    const actionText = typeof req.body?.actionText === "string" ? req.body.actionText : "";
+    const poseDirective = typeof req.body?.poseDirective === "string" ? req.body.poseDirective : "";
+    const handAndPropAction =
+      typeof req.body?.handAndPropAction === "string" ? req.body.handAndPropAction : "";
+    const physicsMode =
+      req.body?.physicsMode === "scene-intentional-float" ||
+      req.body?.physicsMode === "world-allows-float"
+        ? (req.body.physicsMode as "scene-intentional-float" | "world-allows-float")
+        : "grounded";
+
+    const ai = getAiClient();
+    const auditSchema = {
+      type: "object",
+      properties: {
+        verdict: { type: "string", enum: ["pass", "warn", "fail"] },
+        score: { type: "integer" },
+        summaryAr: { type: "string" },
+        issues: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              category: { type: "string", enum: ["face", "outfit", "physics", "landmarks", "hands"] },
+              severity: { type: "string", enum: ["high", "medium", "low"] },
+              messageAr: { type: "string" },
+            },
+            required: ["category", "severity", "messageAr"],
+          },
+        },
+        retryBoostHint: { type: "string" },
+      },
+      required: ["verdict", "score", "summaryAr", "issues", "retryBoostHint"],
+    };
+
+    const inspectionText = [
+      "You are a strict manhwa art director & QA supervisor inspecting IMAGE #1 (the GENERATED COMIC PANEL) against the attached reference crops.",
+      "Inspect carefully for ALL 5 categories:",
+      "1. face: distorted/melted face, asymmetrical broken eyes, off-model identity, wrong hair/eye color or missing scar vs FACE CROP.",
+      "2. outfit: changed/recolored jacket, shirt, or sleeves, OR illogical duplicate accessories (e.g. TWO WRISTWATCHES / watch on both wrists, double glasses, duplicate belt or necklace).",
+      physicsMode === "scene-intentional-float"
+        ? "3. physics: Intentional floating/levitation/magic IS ALLOWED in this scene — do NOT penalize airborne props/books/characters described in the action. Flag ONLY broken clipping/interpenetration or wildly inconsistent shadows."
+        : physicsMode === "world-allows-float"
+          ? "3. physics: This story's world allows floating background structures/islands — do NOT penalize airborne world architecture. Flag ONLY foreground resting props/feet hovering unintentionally or clipping."
+          : "3. physics: floating book/paper/prop hovering above floor/desk with air gap, feet floating above ground, missing contact shadows, clipping/interpenetration.",
+      "4. landmarks: missing, replaced, or wildly relocated fixed landmarks compared to the attached ENVIRONMENT ANGLE reference.",
+      "5. hands: extra hands/arms, fused/extra fingers, broken wrists, awkward stiff duplicated hands.",
+      expectedOutfitSummary ? `Expected outfit & accessory rule: ${expectedOutfitSummary}` : "",
+      expectedLandmarks.length > 0 ? `Mandatory environment landmarks: ${expectedLandmarks.join(" · ")}` : "",
+      actionText ? `Expected action: ${actionText}` : "",
+      poseDirective ? `Expected pose: ${poseDirective}` : "",
+      handAndPropAction ? `Expected hands/props: ${handAndPropAction}` : "",
+      "Reference images attached after IMAGE #1:",
+      ...comparisonImages.map((item, idx) => `- IMAGE #${idx + 2}: ${item.label}`),
+      "Scoring guide: pass = 80-100 (no high/medium issues), warn = 55-79 (minor/moderate defect), fail = 0-54 (clear face distortion, two watches/wrong outfit color, floating object, missing key landmark, or bad hands).",
+      "Write summaryAr and each issue.messageAr in clear, concise Arabic. Write retryBoostHint in crisp actionable English (max 220 chars) naming the exact visual fixes to apply on regeneration.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const interaction = await ai.interactions.create({
+      model: "gemini-helium",
+      input: [
+        {
+          type: "image" as const,
+          data: panelLoaded.buffer.toString("base64"),
+          mime_type: panelLoaded.mimeType,
+        },
+        ...comparisonImages.map((item) => ({
+          type: "image" as const,
+          data: item.ref.buffer.toString("base64"),
+          mime_type: item.ref.mimeType,
+        })),
+        { type: "text" as const, text: inspectionText },
+      ],
+      response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: auditSchema,
+      },
+      store: false,
+    });
+
+    const rawText = interaction.output_text?.trim() || "{}";
+    const parsed = JSON.parse(rawText) as {
+      verdict?: string;
+      score?: number;
+      summaryAr?: string;
+      issues?: Array<{ category?: string; severity?: string; messageAr?: string }>;
+      retryBoostHint?: string;
+    };
+
+    const allowedCats = new Set(["face", "outfit", "physics", "landmarks", "hands"]);
+    const allowedSev = new Set(["high", "medium", "low"]);
+    const cleanIssues = Array.isArray(parsed.issues)
+      ? parsed.issues
+          .filter((i) => i && typeof i.messageAr === "string" && i.messageAr.trim())
+          .map((i) => ({
+            category: (allowedCats.has(String(i.category)) ? i.category : "face") as
+              | "face"
+              | "outfit"
+              | "physics"
+              | "landmarks"
+              | "hands",
+            severity: (allowedSev.has(String(i.severity)) ? i.severity : "medium") as
+              | "high"
+              | "medium"
+              | "low",
+            messageAr: String(i.messageAr).trim(),
+          }))
+      : [];
+
+    const score = Math.max(0, Math.min(100, Math.round(Number(parsed.score) || (cleanIssues.length === 0 ? 90 : 60))));
+    const verdict: "pass" | "warn" | "fail" =
+      parsed.verdict === "fail" || parsed.verdict === "warn" || parsed.verdict === "pass"
+        ? parsed.verdict
+        : score >= 80
+          ? "pass"
+          : score >= 55
+            ? "warn"
+            : "fail";
+
+    const audit = {
+      verdict,
+      score,
+      checkedAt: new Date().toISOString(),
+      summaryAr:
+        typeof parsed.summaryAr === "string" && parsed.summaryAr.trim()
+          ? parsed.summaryAr.trim()
+          : verdict === "pass"
+            ? "اللوحة متماسكة واجتازت فحص الوجه واللبس والفيزياء والمعالم."
+            : "رُصدت ملاحظات بصرية تحتاج إلى مراجعة أو إعادة توليد أدق.",
+      issues: cleanIssues,
+      retryBoostHint:
+        typeof parsed.retryBoostHint === "string" ? parsed.retryBoostHint.trim().slice(0, 260) : "",
+    };
+
+    const projectId = typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+    const chapterId = typeof req.body?.chapterId === "string" ? req.body.chapterId.trim() : "";
+    const panelId = typeof req.body?.panelId === "string" ? req.body.panelId.trim() : "";
+    let persisted = false;
+    let storeRevision: number | undefined;
+    if (projectId && chapterId && panelId) {
+      const projects = readProjectsFromStoreSync();
+      const proj = projects.find((p) => p.id === projectId);
+      const ch = proj?.chapters.find((c) => c.id === chapterId);
+      const pan = ch?.panels.find((p) => p.id === panelId);
+      if (proj && ch && pan) {
+        pan.qualityAudit = audit;
+        proj.updatedAt = new Date().toISOString().slice(0, 10);
+        const written = writeProjectsToStoreSync(projects);
+        persisted = true;
+        storeRevision = written.revision;
+      }
+    }
+
+    return res.json({ ok: true, audit, persisted, storeRevision });
+  } catch (err) {
+    console.error("Panel visual QC inspection error:", err);
+    return res.status(502).json({
+      ok: false,
+      error: err instanceof Error ? err.message : "تعذّر إتمام الفحص البصري للوحة حاليًا.",
+    });
   }
 });
 
@@ -6196,10 +6801,11 @@ app.post("/api/studio/compare-models", async (req: Request, res: Response) => {
 
 interface ServerPersistTarget {
   projectId: string;
-  kind: "character-portrait" | "environment-ref" | "chapter-cover" | "panel-image";
+  kind: "character-portrait" | "environment-ref" | "chapter-cover" | "panel-image" | "series-cover";
   entityId: string;
   chapterId?: string;
   preserveApproved?: boolean;
+  sheetLayout?: "turnaround-4" | "turnaround-3-expr" | "portrait";
 }
 
 function parsePersistTarget(raw: unknown): ServerPersistTarget | null {
@@ -6214,18 +6820,26 @@ function parsePersistTarget(raw: unknown): ServerPersistTarget | null {
     (kind !== "character-portrait" &&
       kind !== "environment-ref" &&
       kind !== "chapter-cover" &&
-      kind !== "panel-image")
+      kind !== "panel-image" &&
+      kind !== "series-cover")
   ) {
     return null;
   }
   const chapterId = typeof obj.chapterId === "string" ? obj.chapterId.trim() : undefined;
-  if ((kind === "panel-image") && !chapterId) return null;
+  if (kind === "panel-image" && !chapterId) return null;
+  const sheetLayout =
+    obj.sheetLayout === "turnaround-4" ||
+    obj.sheetLayout === "turnaround-3-expr" ||
+    obj.sheetLayout === "portrait"
+      ? obj.sheetLayout
+      : undefined;
   return {
     projectId,
     kind,
     entityId,
     chapterId,
     preserveApproved: obj.preserveApproved === true,
+    sheetLayout,
   };
 }
 
@@ -6289,11 +6903,18 @@ function persistImageTargetToStore(
     const projects = readProjectsFromStoreSync();
     const proj = projects.find((p) => p.id === target.projectId);
     if (!proj) return { persisted: false };
+    const nowIso = new Date().toISOString();
     let touched = false;
-    if (target.kind === "character-portrait") {
+    if (target.kind === "series-cover") {
+      proj.seriesCoverUrl = imageUrl;
+      proj.seriesCoverUpdatedAt = nowIso;
+      touched = true;
+    } else if (target.kind === "character-portrait") {
       const ch = proj.characters.find((c) => c.id === target.entityId);
       if (ch) {
         ch.portraitUrl = imageUrl;
+        ch.portraitUpdatedAt = nowIso;
+        if (target.sheetLayout) ch.sheetLayout = target.sheetLayout;
         if (!target.preserveApproved) ch.referenceApproved = false;
         touched = true;
       }
@@ -6301,6 +6922,7 @@ function persistImageTargetToStore(
       const env = proj.environments.find((e) => e.id === target.entityId);
       if (env) {
         env.referenceUrl = imageUrl;
+        env.referenceUpdatedAt = nowIso;
         env.referenceAngles = undefined;
         touched = true;
       }
@@ -6308,6 +6930,7 @@ function persistImageTargetToStore(
       const chapter = proj.chapters.find((c) => c.id === target.entityId);
       if (chapter) {
         chapter.coverImageUrl = imageUrl;
+        chapter.coverUpdatedAt = nowIso;
         touched = true;
       }
     } else if (target.kind === "panel-image" && target.chapterId) {
@@ -6315,13 +6938,14 @@ function persistImageTargetToStore(
       const panel = chapter?.panels.find((pan) => pan.id === target.entityId);
       if (panel) {
         panel.imageUrl = imageUrl;
+        panel.imageUpdatedAt = nowIso;
         if (modelUsed) panel.modelUsed = modelUsed;
         panel.approvalStatus = "pending";
         touched = true;
       }
     }
     if (!touched) return { persisted: false };
-    proj.updatedAt = new Date().toISOString().slice(0, 10);
+    proj.updatedAt = nowIso.slice(0, 10);
     const written = writeProjectsToStoreSync(projects);
     return { persisted: true, revision: written.revision, updatedAt: written.updatedAt };
   } catch (err) {
@@ -6341,6 +6965,7 @@ function persistEnvironmentAnglesToStore(
     const env = proj?.environments.find((e) => e.id === environmentId);
     if (!proj || !env) return { persisted: false };
     env.referenceAngles = angles;
+    env.referenceUpdatedAt = angles.splitAt || new Date().toISOString();
     proj.updatedAt = new Date().toISOString().slice(0, 10);
     const written = writeProjectsToStoreSync(projects);
     return { persisted: true, revision: written.revision, updatedAt: written.updatedAt };

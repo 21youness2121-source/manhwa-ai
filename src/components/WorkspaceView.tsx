@@ -52,7 +52,7 @@ import {
 import { isEligibleForRag, retrieveApprovedContext, retrieveApprovedVisualContext } from "../lib/knowledgeRag";
 import { resolveGuardrails } from "../lib/contentGuardrails";
 import { resolveTurnaroundAngleLabel } from "../lib/motionLibrary";
-import { patchProjectEntity } from "../lib/storeSync";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 import {
   buildConsistencyFingerprintInput,
   buildModelSwitchPack,
@@ -66,6 +66,11 @@ import {
   sha256Hex,
   triggerFileDownload,
 } from "../lib/promptCompiler";
+import {
+  normalizePlanScenesWithCausality,
+  resolveChapterArcContext,
+  validateChapterPlanAgainstArc,
+} from "../lib/arcChapterCausality";
 import type {
   ChapterEntry,
   ChapterRevision,
@@ -74,6 +79,8 @@ import type {
   EnvironmentEntry,
   MangaEffectKind,
   ModelRun,
+  PanelQualityAudit,
+  PanelQualityAuditCategory,
   StoryboardPanel,
   StudioProject,
 } from "../types/studio";
@@ -101,6 +108,14 @@ const CHAPTER_STATUS_AR: Record<ChapterEntry["status"], string> = {
   drafting: "مسودة قيد الكتابة",
   review: "بانتظار المراجعة",
   canon: "معتمد (Canon)",
+};
+
+const QC_CATEGORY_AR: Record<PanelQualityAuditCategory, string> = {
+  face: "الوجه",
+  outfit: "اللبس والإكسسوارات",
+  physics: "الفيزياء",
+  landmarks: "المعالم",
+  hands: "اليدين",
 };
 
 const BUBBLE_LABEL: Record<DialogueBubble["kind"], string> = {
@@ -151,9 +166,13 @@ export function WorkspaceView({
   const [newSceneTitle, setNewSceneTitle] = useState("");
   const [newSceneLocation, setNewSceneLocation] = useState("");
   const [newSceneConflict, setNewSceneConflict] = useState("");
+  const [newSceneClock, setNewSceneClock] = useState("");
+  const [newSceneEntry, setNewSceneEntry] = useState("");
+  const [newSceneProps, setNewSceneProps] = useState("");
   const [showScriptPreview, setShowScriptPreview] = useState(false);
   const [inkMode, setInkMode] = useState(false);
   const [inkColor, setInkColor] = useState("#0b0f19");
+  const [inspectingPanelId, setInspectingPanelId] = useState<string | null>(null);
   const [lockHash, setLockHash] = useState("");
   const stageRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
@@ -164,6 +183,35 @@ export function WorkspaceView({
     origX: number;
     origY: number;
   } | null>(null);
+  const chapterPatchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (chapterPatchTimerRef.current !== null) {
+        window.clearTimeout(chapterPatchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleChapterPatch = (
+    projId: string,
+    chapId: string,
+    patch: Record<string, unknown>,
+  ) => {
+    if (chapterPatchTimerRef.current !== null) {
+      window.clearTimeout(chapterPatchTimerRef.current);
+    }
+    chapterPatchTimerRef.current = window.setTimeout(() => {
+      chapterPatchTimerRef.current = null;
+      void patchProjectEntity({
+        projectId: projId,
+        kind: "chapter",
+        chapterId: chapId,
+        patch,
+        keepalive: true,
+      });
+    }, 450);
+  };
 
   const chapter =
     project.chapters.find((c) => c.id === selectedChapterId) ||
@@ -177,6 +225,16 @@ export function WorkspaceView({
     chapter?.panels.find((p) => p.id === selectedPanelId) ||
     chapter?.panels[0] ||
     null;
+
+  const chapterArcContext = useMemo(() => {
+    if (!chapter) return null;
+    return resolveChapterArcContext(project, chapter);
+  }, [project, chapter]);
+
+  const planCausalityReport = useMemo(() => {
+    if (!chapter) return { isAligned: true, issues: [], missingBeatProps: [] };
+    return validateChapterPlanAgainstArc(project, chapter);
+  }, [project, chapter]);
 
   const localIssues = useMemo(() => {
     if (!chapter) return [];
@@ -328,6 +386,14 @@ export function WorkspaceView({
       ...prev,
       chapters: [...prev.chapters, newCh],
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "chapter",
+      chapterId: newCh.id,
+      patch: newCh as unknown as Record<string, unknown>,
+      upsert: true,
+      keepalive: true,
+    });
     setSelectedChapterId(newCh.id);
     setStageTab("plan");
     setNewChapterTitle("");
@@ -385,6 +451,7 @@ export function WorkspaceView({
       "text",
     );
     try {
+      const arcCtx = resolveChapterArcContext(project, chapter);
       const res = await fetch("/api/studio/generate-chapter-plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -399,6 +466,7 @@ export function WorkspaceView({
           chapterNumber: chapter.number,
           chapterTitle: chapter.title,
           goalHint: chapter.plan.objective,
+          arcContext: arcCtx,
           prevRecap,
           canonFacts: project.worldFacts.filter(
             (f) => f.status === "locked" || f.status === "approved",
@@ -415,37 +483,27 @@ export function WorkspaceView({
         onNotify(json.error || "فشل توليد خطة الفصل.", true);
         return;
       }
-      const d = json.data;
+      const d = json.data || {};
+      const nextAllowedReveals =
+        Array.isArray(d.allowedReveals) && d.allowedReveals.length > 0
+          ? d.allowedReveals
+          : chapter.plan.allowedReveals;
+      const nextContinuityReqs =
+        Array.isArray(d.continuityRequirements) && d.continuityRequirements.length > 0
+          ? d.continuityRequirements
+          : chapter.plan.continuityRequirements;
+      const nextScenes =
+        Array.isArray(d.scenes) && d.scenes.length > 0
+          ? normalizePlanScenesWithCausality(d.scenes, arcCtx)
+          : chapter.plan.scenes;
       const nextPlan = {
         version: chapter.plan.version + 1,
         objective: d.objective || chapter.plan.objective,
         arcFunction: d.arcFunction || chapter.plan.arcFunction,
         closingHook: d.closingHook || chapter.plan.closingHook,
-        allowedReveals: Array.isArray(d.allowedReveals)
-          ? d.allowedReveals
-          : [],
-        continuityRequirements: Array.isArray(d.continuityRequirements)
-          ? d.continuityRequirements
-          : [],
-        scenes: Array.isArray(d.scenes)
-          ? d.scenes.map(
-              (
-                s: {
-                  title: string;
-                  locationName: string;
-                  timeOfDay: string;
-                  charactersInScene: string[];
-                  conflict: string;
-                  outcomeShift: string;
-                  panelBudget?: number;
-                },
-                idx: number,
-              ) => ({
-                id: `sc-${Date.now()}-${idx}`,
-                ...s,
-              }),
-            )
-          : [],
+        allowedReveals: nextAllowedReveals,
+        continuityRequirements: nextContinuityReqs,
+        scenes: nextScenes,
         approvalStatus: "pending" as const,
         updatedAt: new Date().toISOString(),
       };
@@ -459,6 +517,13 @@ export function WorkspaceView({
         };
         const localExtracted = extractBibleLocallyFromProject(withPlan, chapter.id);
         return mergeExtractedBible(withPlan, localExtracted, chapter.number).project;
+      });
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "chapter",
+        chapterId: chapter.id,
+        patch: { plan: nextPlan },
+        keepalive: true,
       });
       onAddRun({
         id: runId,
@@ -520,6 +585,7 @@ export function WorkspaceView({
           tone: project.discovery.tone,
           plan: chapter.plan,
           planApproved: chapter.plan.approvalStatus === "approved",
+          arcContext: resolveChapterArcContext(project, chapter),
           prevRecap,
           canonFacts: project.worldFacts.filter(
             (f) => f.status === "locked" || f.status === "approved",
@@ -540,12 +606,14 @@ export function WorkspaceView({
         chapter.revisions.length > 0
           ? Math.max(...chapter.revisions.map((r) => r.revisionNumber)) + 1
           : 1;
+      const nowIso = new Date().toISOString();
       const newRev: ChapterRevision = {
         id: `rev-${Date.now()}`,
         revisionNumber: revNumber,
         text: json.data.draftText || "",
         recapAfter: json.data.recapAfterChapter || "",
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
         sourceLabel: `مسودة (${json.provider || activeProviderId} · ${json.model || "-"})`,
         providerRunId: runId,
         approvalStatus: "pending",
@@ -755,6 +823,8 @@ export function WorkspaceView({
           guardrails: resolveGuardrails(project),
           chapterNumber: chapter.number,
           textToAudit: text,
+          chapterPlan: chapter.plan,
+          arcContext: resolveChapterArcContext(project, chapter),
           canonFacts: project.worldFacts,
           characters: project.characters.map((c) => ({
             name: c.canonicalName,
@@ -852,6 +922,7 @@ export function WorkspaceView({
           runId,
           chapterNumber: chapter.number,
           chapterPlan: chapter.plan,
+          arcContext: resolveChapterArcContext(project, chapter),
           draftText: text,
           characters: buildCharactersLlmContext(project, chapter.number, "storyboard"),
           outfits: buildOutfitsLlmContext(project, chapter.number),
@@ -951,7 +1022,30 @@ export function WorkspaceView({
           )
         : [];
       const newPanels = rawPanels;
-      let boundSummary = { boundCharactersCount: 0, boundOutfitsCount: 0 };
+      const preBoundWithPanels: StudioProject = {
+        ...project,
+        chapters: project.chapters.map((c) =>
+          c.id === chapter.id
+            ? {
+                ...c,
+                panels: appendPanelsMode ? [...c.panels, ...newPanels] : newPanels,
+              }
+            : c,
+        ),
+      };
+      const preLocalExtracted = extractBibleLocallyFromProject(preBoundWithPanels, chapter.id);
+      const preMergedProj = mergeExtractedBible(preBoundWithPanels, preLocalExtracted, chapter.number).project;
+      const preTargetCh = preMergedProj.chapters.find((c) => c.id === chapter.id) || chapter;
+      const preBound = autoBindPanelsToChapterBible(
+        preMergedProj,
+        chapter.number,
+        preTargetCh.plan,
+        preTargetCh.panels,
+      );
+      let boundSummary = {
+        boundCharactersCount: preBound.boundCharactersCount,
+        boundOutfitsCount: preBound.boundOutfitsCount,
+      };
       onUpdateProject((prev) => {
         const withPanels: StudioProject = {
           ...prev,
@@ -983,6 +1077,13 @@ export function WorkspaceView({
             c.id === chapter.id ? { ...c, panels: bound.panels } : c,
           ),
         };
+      });
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "chapter",
+        chapterId: chapter.id,
+        patch: { panels: preBound.panels },
+        keepalive: true,
       });
       if (newPanels[0]) setSelectedPanelId(newPanels[0].id);
       setStageTab("storyboard");
@@ -1025,6 +1126,13 @@ export function WorkspaceView({
       chapter.panels,
     );
     updateChapter((ch) => ({ ...ch, panels: result.panels }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "chapter",
+      chapterId: chapter.id,
+      patch: { panels: result.panels },
+      keepalive: true,
+    });
     onNotify(
       `تم تحديث ربط الفصل ${chapter.number}: تثبيت شخصيات وأزياء الفصل ومراجعه على ${result.panels.length} لوحات.`,
     );
@@ -1041,6 +1149,13 @@ export function WorkspaceView({
       orderIndex: idx + 1,
     }));
     updateChapter((ch) => ({ ...ch, panels: trimmed }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "chapter",
+      chapterId: chapter.id,
+      patch: { panels: trimmed },
+      keepalive: true,
+    });
     if (trimmed[0]) setSelectedPanelId(trimmed[0].id);
     onNotify(`تم تقليص لوحات الفصل ${chapter.number} إلى ${trimmed.length} لوحة بنجاح.`);
   };
@@ -1082,6 +1197,7 @@ export function WorkspaceView({
             kind: "character-portrait",
             entityId: charId,
             preserveApproved: true,
+            sheetLayout: sheet.layout,
           },
         }),
       });
@@ -1090,20 +1206,40 @@ export function WorkspaceView({
         onNotify(json.error || "مزود الصور غير مهيأ لتوليد ورقة الشخصية المرجعية.", true);
         return false;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
+      const imageUrlStr = String(json.imageUrl);
       onUpdateProject((prev) => ({
         ...prev,
         characters: prev.characters.map((c) =>
           c.id === charId
             ? {
                 ...c,
-                portraitUrl: String(json.imageUrl),
+                portraitUrl: imageUrlStr,
+                portraitUpdatedAt: nowIso,
                 sheetLayout: sheet.layout,
                 referenceApproved: true,
               }
             : c,
         ),
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: nowIso.slice(0, 10),
       }));
+      if (!json.persisted) {
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "character",
+          entityId: charId,
+          upsert: true,
+          patch: {
+            ...targetChar,
+            portraitUrl: imageUrlStr,
+            portraitUpdatedAt: nowIso,
+            sheetLayout: sheet.layout,
+            referenceApproved: true,
+          },
+          keepalive: true,
+        });
+      }
       onNotify(
         sheet.layout === "portrait"
           ? `تم توليد واعتماد البورتريه المرجعي لـ «${targetChar.canonicalName}».`
@@ -1162,6 +1298,7 @@ export function WorkspaceView({
                     : "comfyui",
           modelOverride: activeImageModel || undefined,
           prompt: sheet.prompt,
+          compactPrompt: sheet.compactPrompt,
           negativePrompt: sheet.negativePrompt,
           size: sheet.size,
           aspectRatio: sheet.aspectRatio,
@@ -1178,6 +1315,8 @@ export function WorkspaceView({
         onNotify(json.error || "مزود الصور غير مهيأ لتوليد مرجع الموقع.", true);
         return false;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
       const newImageUrl = String(json.imageUrl);
       const isMultiAngle = (targetEnv.sheetMode || "multi-angle-sheet") === "multi-angle-sheet";
       let splitAngles: EnvironmentEntry["referenceAngles"] | undefined;
@@ -1194,6 +1333,7 @@ export function WorkspaceView({
           });
           if (splitRes.ok) {
             const splitJson = await splitRes.json();
+            notifyServerRevision(splitJson.storeRevision);
             if (splitJson.angles) splitAngles = splitJson.angles;
           }
         } catch {
@@ -1204,11 +1344,31 @@ export function WorkspaceView({
         ...prev,
         environments: prev.environments.map((e) =>
           e.id === envId
-            ? { ...e, referenceUrl: newImageUrl, referenceAngles: splitAngles }
+            ? {
+                ...e,
+                referenceUrl: newImageUrl,
+                referenceUpdatedAt: nowIso,
+                referenceAngles: splitAngles,
+              }
             : e,
         ),
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: nowIso.slice(0, 10),
       }));
+      if (!json.persisted) {
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "environment",
+          entityId: envId,
+          upsert: true,
+          patch: {
+            ...targetEnv,
+            referenceUrl: newImageUrl,
+            referenceUpdatedAt: nowIso,
+            referenceAngles: splitAngles,
+          },
+          keepalive: true,
+        });
+      }
       onNotify(
         splitAngles
           ? `تم توليد مرجع الموقع «${targetEnv.name}» وتقسيمه تلقائيًا إلى 3 زوايا منفصلة.`
@@ -1274,8 +1434,19 @@ export function WorkspaceView({
         onNotify(json.error || "تعذّر توليد غلاف الفصل — تحقق من مزود الصور في الإعدادات.", true);
         return;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
       const nextUrl = String(json.imageUrl);
-      updateChapter((ch) => ({ ...ch, coverImageUrl: nextUrl }));
+      updateChapter((ch) => ({ ...ch, coverImageUrl: nextUrl, coverUpdatedAt: nowIso }));
+      if (!json.persisted) {
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "chapter",
+          chapterId: chapter.id,
+          patch: { coverImageUrl: nextUrl, coverUpdatedAt: nowIso },
+          keepalive: true,
+        });
+      }
       onNotify(`تم توليد وحفظ غلاف الفصل ${chapter.number} (2:3) بنجاح.`);
     } catch {
       onNotify("تعذّر الاتصال بخادم الصور لتوليد غلاف الفصل.", true);
@@ -1299,6 +1470,7 @@ export function WorkspaceView({
     adapterUsed?: string;
     imageSha256?: string;
     ragCitations?: string[];
+    persisted?: boolean;
   }> => {
     const compiled = compilePanelPrompt(projContext, targetPanel, chContext);
     const panelChars = prioritizePanelCharacters(projContext, targetPanel, 3);
@@ -1337,7 +1509,13 @@ export function WorkspaceView({
     const ragVisualMatches = retrieveApprovedVisualContext(projContext.knowledgeLibrary, ragQuery, 2);
     const ragVisualWithImage = ragVisualMatches.find((r) => Boolean(r.imageDataUrl));
     const prevPanelWithImg = chContext.panels
-      .filter((p) => p.orderIndex < targetPanel.orderIndex && Boolean(p.imageUrl))
+      .filter(
+        (p) =>
+          p.orderIndex < targetPanel.orderIndex &&
+          Boolean(p.imageUrl) &&
+          p.environmentId === targetPanel.environmentId &&
+          !/extreme[-_\s]?close|ecu|\bcu\b|مقربة|قريبة جد/i.test(p.shotType || ""),
+      )
       .sort((a, b) => b.orderIndex - a.orderIndex)[0];
     const usedSlots = characterReferences.length + (environmentReference ? 1 : 0);
     const styleReference =
@@ -1420,6 +1598,7 @@ export function WorkspaceView({
     if (!res.ok || !json.imageUrl) {
       return { ok: false, error: json.error || "مزود الصور غير مهيأ على الخادم بعد." };
     }
+    notifyServerRevision(json.storeRevision);
     const imgUrl = String(json.imageUrl);
     const imageSha256 = await sha256Hex(imgUrl);
     const refInfo = json.referencesUsed as { count?: number; mode?: StoryboardPanel["referenceModeUsed"] } | undefined;
@@ -1433,39 +1612,189 @@ export function WorkspaceView({
       adapterUsed: typeof json.adapterUsed === "string" ? json.adapterUsed : undefined,
       imageSha256,
       ragCitations,
+      persisted: Boolean(json.persisted),
     };
   };
 
-  const handleRequestImagePreview = async (panelId: string) => {
+  const runPanelVisualQc = async (
+    targetPanel: StoryboardPanel,
+    projContext: StudioProject,
+    chContext: ChapterEntry,
+    imageUrl: string,
+    manual = false,
+  ) => {
+    setInspectingPanelId(targetPanel.id);
+    try {
+      const compiled = compilePanelPrompt(projContext, targetPanel, chContext);
+      const panelChars = prioritizePanelCharacters(projContext, targetPanel, 2);
+      const panelEnv = projContext.environments.find((e) => e.id === targetPanel.environmentId);
+      const characterReferences = panelChars
+        .filter((c) => Boolean(c.portraitUrl))
+        .map((c) => ({
+          id: c.id,
+          name: c.canonicalName,
+          url: c.portraitUrl,
+          sheetLayout: c.sheetLayout || "turnaround-4",
+          entityType: inferEntityType(c.canonicalName, c.role, c.entityType, c.visualFixed.ageLook),
+        }));
+      const chosenEnvAngle = resolveEnvironmentAngleForPanel(
+        targetPanel.shotType,
+        targetPanel.cameraAngle,
+        targetPanel.blockingAxis,
+        targetPanel.action,
+        targetPanel.environmentAngle,
+      );
+      const angleCropUrl = panelEnv?.referenceAngles?.[chosenEnvAngle];
+      const environmentReference = panelEnv?.referenceUrl
+        ? {
+            id: panelEnv.id,
+            name: panelEnv.name,
+            url: angleCropUrl || panelEnv.referenceUrl,
+            sheetMode: panelEnv.sheetMode || "multi-angle-sheet",
+            angleKey: chosenEnvAngle,
+            alreadySingleAngle: Boolean(angleCropUrl),
+          }
+        : null;
+
+      const res = await fetch("/api/studio/inspect-panel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          panelImageUrl: imageUrl,
+          projectId: projContext.id,
+          chapterId: chContext.id,
+          panelId: targetPanel.id,
+          characterReferences,
+          environmentReference,
+          expectedOutfitSummary: compiled.outfitLockSummary || "",
+          expectedLandmarks: compiled.mandatoryLandmarks || [],
+          physicsMode: compiled.physicsMode || "grounded",
+          actionText: targetPanel.action || "",
+          poseDirective: targetPanel.poseDirective || "",
+          handAndPropAction: targetPanel.handAndPropAction || "",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok || !json.audit) {
+        if (manual) {
+          onNotify(json.error || "تعذّر إتمام الفحص البصري للوحة حاليًا.", true);
+        }
+        return;
+      }
+      notifyServerRevision(json.storeRevision);
+      const audit = json.audit as PanelQualityAudit;
+      updateChapter((ch) => ({
+        ...ch,
+        panels: ch.panels.map((p) =>
+          p.id === targetPanel.id ? { ...p, qualityAudit: audit } : p,
+        ),
+      }));
+      if (manual) {
+        onNotify(
+          audit.verdict === "pass"
+            ? `اجتازت اللوحة الفحص البصري (${audit.score}/100).`
+            : `رُصدت ملاحظات بصرية (${audit.score}/100) — راجع التنبيه أسفل اللوحة.`,
+          audit.verdict === "fail",
+        );
+      }
+    } catch {
+      if (manual) {
+        onNotify("تعذّر الاتصال بخادم الفحص البصري.", true);
+      }
+    } finally {
+      setInspectingPanelId((prev) => (prev === targetPanel.id ? null : prev));
+    }
+  };
+
+  const handleRequestImagePreview = async (
+    panelId: string,
+    retryBoostHintOverride?: string,
+  ) => {
     const targetPanel = chapter.panels.find((p) => p.id === panelId);
     if (!targetPanel) return;
 
-    setBusyAction("image-preview");
-    try {
-      const result = await requestPanelImageFromServer(targetPanel, project, chapter);
-      if (!result.ok || !result.imageUrl) {
-        onNotify(result.error || "مزود الصور غير مهيأ على الخادم بعد.", true);
-        return;
-      }
+    const effectivePanel: StoryboardPanel = retryBoostHintOverride
+      ? {
+          ...targetPanel,
+          retryBoostHint: retryBoostHintOverride,
+          seed: (targetPanel.seed || 100000) + 17,
+        }
+      : targetPanel;
+
+    if (retryBoostHintOverride) {
       updateChapter((ch) => ({
         ...ch,
         panels: ch.panels.map((p) =>
           p.id === panelId
             ? {
                 ...p,
-                imageUrl: result.imageUrl!,
-                imageSha256: result.imageSha256,
-                ragCitations: result.ragCitations,
-                modelUsed: result.model || "مزود صور مخصص",
-                referenceModeUsed: result.refMode,
-                referenceCountUsed: result.refCount ?? 0,
-                identityLockKept: result.identityLockKept,
-                adapterUsed: result.adapterUsed,
-                approvalStatus: "pending",
+                retryBoostHint: effectivePanel.retryBoostHint,
+                seed: effectivePanel.seed,
+                qualityAudit: undefined,
               }
             : p,
         ),
       }));
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "panel",
+        chapterId: chapter.id,
+        entityId: panelId,
+        patch: {
+          retryBoostHint: effectivePanel.retryBoostHint,
+          seed: effectivePanel.seed,
+        },
+      });
+    }
+
+    setBusyAction("image-preview");
+    try {
+      const result = await requestPanelImageFromServer(effectivePanel, project, chapter);
+      if (!result.ok || !result.imageUrl) {
+        onNotify(result.error || "مزود الصور غير مهيأ على الخادم بعد.", true);
+        return;
+      }
+      const nowIso = new Date().toISOString();
+      const updatedFields: Partial<StoryboardPanel> = {
+        imageUrl: result.imageUrl!,
+        imageUpdatedAt: nowIso,
+        imageSha256: result.imageSha256,
+        ragCitations: result.ragCitations,
+        modelUsed: result.model || "مزود صور مخصص",
+        referenceModeUsed: result.refMode,
+        referenceCountUsed: result.refCount ?? 0,
+        identityLockKept: result.identityLockKept,
+        adapterUsed: result.adapterUsed,
+        approvalStatus: "pending",
+        qualityAudit: undefined,
+      };
+      updateChapter((ch) => ({
+        ...ch,
+        panels: ch.panels.map((p) =>
+          p.id === panelId ? { ...p, ...updatedFields } : p,
+        ),
+      }));
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "panel",
+        chapterId: chapter.id,
+        entityId: panelId,
+        upsert: !result.persisted,
+        patch: result.persisted
+          ? {
+              imageUpdatedAt: nowIso,
+              imageSha256: result.imageSha256,
+              ragCitations: result.ragCitations,
+              modelUsed: result.model || "مزود صور مخصص",
+              referenceModeUsed: result.refMode,
+              referenceCountUsed: result.refCount ?? 0,
+              identityLockKept: result.identityLockKept,
+              adapterUsed: result.adapterUsed,
+              approvalStatus: "pending",
+            }
+          : { ...effectivePanel, ...updatedFields },
+        keepalive: true,
+      });
       if (result.refCount && result.refCount > 0) {
         onNotify(
           result.identityLockKept
@@ -1481,6 +1810,13 @@ export function WorkspaceView({
     } finally {
       setBusyAction(null);
     }
+  };
+
+  const handleRegenerateWithQcFix = (panel: StoryboardPanel) => {
+    const boostHint =
+      panel.qualityAudit?.retryBoostHint?.trim() ||
+      "Fix face distortion, preserve exact outfit colors with max 1 wristwatch on left wrist, ground every prop with dark contact shadow, and match fixed location landmarks strictly.";
+    void handleRequestImagePreview(panel.id, boostHint);
   };
 
   const handleBatchGenerateChapterPanels = async () => {
@@ -1509,41 +1845,37 @@ export function WorkspaceView({
           break;
         }
         completed += 1;
+        const nowIso = new Date().toISOString();
+        const panelPatch = {
+          imageUrl: result.imageUrl!,
+          imageUpdatedAt: nowIso,
+          imageSha256: result.imageSha256,
+          ragCitations: result.ragCitations,
+          modelUsed: result.model || "مزود صور مخصص",
+          referenceModeUsed: result.refMode,
+          referenceCountUsed: result.refCount ?? 0,
+          identityLockKept: result.identityLockKept,
+          adapterUsed: result.adapterUsed,
+          approvalStatus: "pending" as const,
+        };
         bound.panels = bound.panels.map((p) =>
-          p.id === target.id
-            ? {
-                ...p,
-                imageUrl: result.imageUrl!,
-                imageSha256: result.imageSha256,
-                ragCitations: result.ragCitations,
-                modelUsed: result.model || "مزود صور مخصص",
-                referenceModeUsed: result.refMode,
-                referenceCountUsed: result.refCount ?? 0,
-                identityLockKept: result.identityLockKept,
-                adapterUsed: result.adapterUsed,
-                approvalStatus: "pending",
-              }
-            : p,
+          p.id === target.id ? { ...p, ...panelPatch } : p,
         );
         updateChapter((ch) => ({
           ...ch,
           panels: ch.panels.map((p) =>
-            p.id === target.id
-              ? {
-                  ...p,
-                  imageUrl: result.imageUrl!,
-                  imageSha256: result.imageSha256,
-                  ragCitations: result.ragCitations,
-                  modelUsed: result.model || "مزود صور مخصص",
-                  referenceModeUsed: result.refMode,
-                  referenceCountUsed: result.refCount ?? 0,
-                  identityLockKept: result.identityLockKept,
-                  adapterUsed: result.adapterUsed,
-                  approvalStatus: "pending",
-                }
-              : p,
+            p.id === target.id ? { ...p, ...panelPatch } : p,
           ),
         }));
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "panel",
+          chapterId: chapter.id,
+          entityId: target.id,
+          upsert: !result.persisted,
+          patch: result.persisted ? panelPatch : { ...target, ...panelPatch },
+          keepalive: true,
+        });
       }
       if (completed > 0) {
         onNotify(`اكتمل رسم ${completed} لوحة مع تمرير مراجع الشخصيات وأزياء الفصل تلقائيًا.`);
@@ -1574,6 +1906,7 @@ export function WorkspaceView({
           6,
           "text",
         );
+        const planArcCtx = resolveChapterArcContext(workingProject, workingChapter);
         const resPlan = await fetch("/api/studio/generate-chapter-plan", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1588,6 +1921,7 @@ export function WorkspaceView({
             chapterNumber: workingChapter.number,
             chapterTitle: workingChapter.title,
             goalHint: workingChapter.plan.objective,
+            arcContext: planArcCtx,
             prevRecap,
             canonFacts: workingProject.worldFacts.filter(
               (f) => f.status === "locked" || f.status === "approved",
@@ -1610,26 +1944,18 @@ export function WorkspaceView({
           objective: d.objective || workingChapter.plan.objective,
           arcFunction: d.arcFunction || workingChapter.plan.arcFunction,
           closingHook: d.closingHook || workingChapter.plan.closingHook,
-          allowedReveals: Array.isArray(d.allowedReveals) ? d.allowedReveals : [],
-          continuityRequirements: Array.isArray(d.continuityRequirements)
-            ? d.continuityRequirements
-            : [],
-          scenes: Array.isArray(d.scenes)
-            ? d.scenes.map(
-                (
-                  s: {
-                    title: string;
-                    locationName: string;
-                    timeOfDay: string;
-                    charactersInScene: string[];
-                    conflict: string;
-                    outcomeShift: string;
-                    panelBudget?: number;
-                  },
-                  idx: number,
-                ) => ({ id: `sc-${Date.now()}-${idx}`, ...s }),
-              )
-            : [],
+          allowedReveals:
+            Array.isArray(d.allowedReveals) && d.allowedReveals.length > 0
+              ? d.allowedReveals
+              : workingChapter.plan.allowedReveals,
+          continuityRequirements:
+            Array.isArray(d.continuityRequirements) && d.continuityRequirements.length > 0
+              ? d.continuityRequirements
+              : workingChapter.plan.continuityRequirements,
+          scenes:
+            Array.isArray(d.scenes) && d.scenes.length > 0
+              ? normalizePlanScenesWithCausality(d.scenes, planArcCtx)
+              : workingChapter.plan.scenes,
           approvalStatus: "approved",
           updatedAt: new Date().toISOString(),
         };
@@ -1647,10 +1973,22 @@ export function WorkspaceView({
           workingChapter.number,
         ).project;
         onUpdateProject(() => workingProject);
+        void patchProjectEntity({
+          projectId: workingProject.id,
+          kind: "chapter",
+          chapterId: workingChapter.id,
+          patch: { plan: approvedPlan },
+          keepalive: true,
+        });
       } else if (workingChapter.plan.approvalStatus !== "approved") {
+        const nextApprovedPlan = {
+          ...workingChapter.plan,
+          approvalStatus: "approved" as const,
+          updatedAt: new Date().toISOString(),
+        };
         workingChapter = {
           ...workingChapter,
-          plan: { ...workingChapter.plan, approvalStatus: "approved" },
+          plan: nextApprovedPlan,
         };
         workingProject = {
           ...workingProject,
@@ -1659,6 +1997,13 @@ export function WorkspaceView({
           ),
         };
         onUpdateProject(() => workingProject);
+        void patchProjectEntity({
+          projectId: workingProject.id,
+          kind: "chapter",
+          chapterId: workingChapter.id,
+          patch: { plan: nextApprovedPlan },
+          keepalive: true,
+        });
       }
 
       // 2. Ensure Draft exists
@@ -1689,6 +2034,7 @@ export function WorkspaceView({
             tone: workingProject.discovery.tone,
             plan: workingChapter.plan,
             planApproved: true,
+            arcContext: resolveChapterArcContext(workingProject, workingChapter),
             prevRecap,
             canonFacts: workingProject.worldFacts.filter(
               (f) => f.status === "locked" || f.status === "approved",
@@ -1709,12 +2055,14 @@ export function WorkspaceView({
           workingChapter.revisions.length > 0
             ? Math.max(...workingChapter.revisions.map((r) => r.revisionNumber)) + 1
             : 1;
+        const revNow = new Date().toISOString();
         const newRev: ChapterRevision = {
           id: `rev-${Date.now()}`,
           revisionNumber: revNumber,
           text: draftJson.data.draftText || "",
           recapAfter: draftJson.data.recapAfterChapter || "",
-          createdAt: new Date().toISOString(),
+          createdAt: revNow,
+          updatedAt: revNow,
           sourceLabel: `مسار سريع (${draftJson.provider || activeProviderId})`,
           providerRunId: draftRunId,
           approvalStatus: "pending",
@@ -1739,6 +2087,17 @@ export function WorkspaceView({
           ),
         };
         onUpdateProject(() => workingProject);
+        void patchProjectEntity({
+          projectId: workingProject.id,
+          kind: "chapter",
+          chapterId: workingChapter.id,
+          patch: {
+            status: workingChapter.status,
+            revisions: workingChapter.revisions,
+            activeRevisionId: workingChapter.activeRevisionId,
+          },
+          keepalive: true,
+        });
       }
 
       // 3. Sync Bible automatically from latest chapter so all characters/outfits/locations exist before storyboarding
@@ -1771,6 +2130,7 @@ export function WorkspaceView({
           runId: sbRunId,
           chapterNumber: workingChapter.number,
           chapterPlan: workingChapter.plan,
+          arcContext: resolveChapterArcContext(workingProject, workingChapter),
           draftText,
           characters: buildCharactersLlmContext(workingProject, workingChapter.number, "storyboard"),
           outfits: buildOutfitsLlmContext(workingProject, workingChapter.number),
@@ -1883,6 +2243,13 @@ export function WorkspaceView({
         ),
         updatedAt: new Date().toISOString().slice(0, 10),
       }));
+      void patchProjectEntity({
+        projectId: workingProject.id,
+        kind: "chapter",
+        chapterId: workingChapter.id,
+        patch: { panels: finalBound.panels },
+        keepalive: true,
+      });
       if (finalBound.panels[0]) setSelectedPanelId(finalBound.panels[0].id);
       setStageTab("storyboard");
       onNotify(
@@ -1936,57 +2303,91 @@ export function WorkspaceView({
   const handleAddManualScene = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSceneTitle.trim()) return;
+    const parsedProps = newSceneProps
+      .split(/[،,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const nextPlan: ChapterEntry["plan"] = {
+      ...chapter.plan,
+      scenes: [
+        ...chapter.plan.scenes,
+        {
+          id: `sc-${Date.now()}`,
+          title: newSceneTitle.trim(),
+          locationName: newSceneLocation.trim() || project.environments[0]?.name || "موقع غير محدد",
+          timeOfDay: "ليل",
+          ...(newSceneClock.trim() ? { clockTime: newSceneClock.trim() } : {}),
+          ...(newSceneEntry.trim() ? { entryTransition: newSceneEntry.trim() } : {}),
+          ...(parsedProps.length > 0 ? { requiredProps: parsedProps } : {}),
+          charactersInScene: project.characters[0] ? [project.characters[0].canonicalName] : [],
+          conflict: newSceneConflict.trim() || "تعارض درامي قيد التفصيل",
+          outcomeShift: "يتغير وضع الشخصية أو معرفتها بنهاية المشهد",
+        },
+      ],
+      updatedAt: new Date().toISOString(),
+    };
     updateChapter((ch) => ({
       ...ch,
-      plan: {
-        ...ch.plan,
-        scenes: [
-          ...ch.plan.scenes,
-          {
-            id: `sc-${Date.now()}`,
-            title: newSceneTitle.trim(),
-            locationName: newSceneLocation.trim() || project.environments[0]?.name || "موقع غير محدد",
-            timeOfDay: "ليل",
-            charactersInScene: project.characters[0] ? [project.characters[0].canonicalName] : [],
-            conflict: newSceneConflict.trim() || "تعارض درامي قيد التفصيل",
-            outcomeShift: "يتغير وضع الشخصية أو معرفتها بنهاية المشهد",
-          },
-        ],
-        updatedAt: new Date().toISOString(),
-      },
+      plan: nextPlan,
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "chapter",
+      chapterId: chapter.id,
+      patch: { plan: nextPlan },
+      keepalive: true,
+    });
     setNewSceneTitle("");
     setNewSceneLocation("");
     setNewSceneConflict("");
+    setNewSceneClock("");
+    setNewSceneEntry("");
+    setNewSceneProps("");
     onNotify("أُضيف مشهد يدوي إلى خطة الفصل.");
   };
 
   const handleApproveCanonSnapshot = () => {
     if (!activeRevision) return;
     const snapId = `snap-ch${chapter.number}-v${activeRevision.revisionNumber}`;
+    const nextRevs = chapter.revisions.map((r) =>
+      r.id === activeRevision.id
+        ? { ...r, approvalStatus: "approved" as const, updatedAt: new Date().toISOString() }
+        : r,
+    );
+    const nextSnap = {
+      id: snapId,
+      chapterId: chapter.id,
+      revisionId: activeRevision.id,
+      createdAt: new Date().toISOString(),
+      factIdsLocked: project.worldFacts
+        .filter((f) => f.status === "locked")
+        .map((f) => f.id),
+      characterVersions: project.characters.map((c) => ({
+        id: c.id,
+        ref: c.referenceVersion,
+      })),
+      styleProfileId: project.styleProfile.id,
+      note: `لقطة ثابتة معتمدة للنسخة ${activeRevision.revisionNumber}`,
+    };
     updateChapter((ch) => ({
       ...ch,
       status: "canon",
       editedAfterCanon: false,
-      revisions: ch.revisions.map((r) =>
-        r.id === activeRevision.id ? { ...r, approvalStatus: "approved" } : r,
-      ),
-      latestSnapshot: {
-        id: snapId,
-        chapterId: ch.id,
-        revisionId: activeRevision.id,
-        createdAt: new Date().toISOString(),
-        factIdsLocked: project.worldFacts
-          .filter((f) => f.status === "locked")
-          .map((f) => f.id),
-        characterVersions: project.characters.map((c) => ({
-          id: c.id,
-          ref: c.referenceVersion,
-        })),
-        styleProfileId: project.styleProfile.id,
-        note: `لقطة ثابتة معتمدة للنسخة ${activeRevision.revisionNumber}`,
-      },
+      revisions: nextRevs,
+      latestSnapshot: nextSnap,
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "chapter",
+      chapterId: chapter.id,
+      patch: {
+        status: "canon",
+        editedAfterCanon: false,
+        revisions: nextRevs,
+        latestSnapshot: nextSnap,
+      },
+      keepalive: true,
+    });
     onNotify(`تم اعتماد الفصل ${chapter.number} وإنشاء Snapshot ثابت (${snapId}).`);
   };
 
@@ -2529,19 +2930,27 @@ export function WorkspaceView({
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    const nextPlan: ChapterEntry["plan"] = {
+                      ...chapter.plan,
+                      approvalStatus:
+                        chapter.plan.approvalStatus === "approved"
+                          ? "pending"
+                          : "approved",
+                      updatedAt: new Date().toISOString(),
+                    };
                     updateChapter((ch) => ({
                       ...ch,
-                      plan: {
-                        ...ch.plan,
-                        approvalStatus:
-                          ch.plan.approvalStatus === "approved"
-                            ? "pending"
-                            : "approved",
-                        updatedAt: new Date().toISOString(),
-                      },
-                    }))
-                  }
+                      plan: nextPlan,
+                    }));
+                    void patchProjectEntity({
+                      projectId: project.id,
+                      kind: "chapter",
+                      chapterId: chapter.id,
+                      patch: { plan: nextPlan },
+                      keepalive: true,
+                    });
+                  }}
                   className={`flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
                     chapter.plan.approvalStatus === "approved"
                       ? "bg-emerald-700 text-white"
@@ -2558,18 +2967,99 @@ export function WorkspaceView({
               </div>
             </div>
 
+            {chapterArcContext && (
+              <div className="p-4 bg-paper border border-line rounded-lg space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-muted flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="font-semibold text-ink">
+                      مرجع القوس: {chapterArcContext.arcName}
+                    </span>
+                    {chapterArcContext.arcRangeLabel && (
+                      <>
+                        <span>·</span>
+                        <span className="tabular-nums">{chapterArcContext.arcRangeLabel}</span>
+                      </>
+                    )}
+                    {chapterArcContext.chapterBeat && (
+                      <>
+                        <span>·</span>
+                        <span className="text-ink font-medium">
+                          نبضة الفصل {chapter.number}: {chapterArcContext.chapterBeat.title}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  {chapterArcContext.chapterBeat && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const beat = chapterArcContext.chapterBeat!;
+                        const nextPlan: ChapterEntry["plan"] = {
+                          ...chapter.plan,
+                          objective: beat.plotBeat || chapter.plan.objective,
+                          closingHook: beat.transitionOut || chapter.plan.closingHook,
+                          arcFunction: chapterArcContext.scientificOrWorldRule || chapter.plan.arcFunction,
+                          updatedAt: new Date().toISOString(),
+                        };
+                        updateChapter((ch) => ({
+                          ...ch,
+                          plan: nextPlan,
+                        }));
+                        void patchProjectEntity({
+                          projectId: project.id,
+                          kind: "chapter",
+                          chapterId: chapter.id,
+                          patch: { plan: nextPlan },
+                          keepalive: true,
+                        });
+                        onNotify("تمت مزامنة هدف الفصل ونهاية التشويق مع نبضة القوس.");
+                      }}
+                      className="px-2.5 py-1 text-[11px] font-medium border border-line-strong text-ink rounded hover:bg-subtle cursor-pointer whitespace-nowrap"
+                    >
+                      مزامنة الهدف والتشويق من نبضة القوس
+                    </button>
+                  )}
+                </div>
+                {chapterArcContext.scientificOrWorldRule && (
+                  <p className="text-xs text-muted leading-relaxed">
+                    <span className="font-medium text-ink">قاعدة القوس الحاكمة:</span>{" "}
+                    {chapterArcContext.scientificOrWorldRule}
+                  </p>
+                )}
+                {chapterArcContext.chapterBeat && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-line text-xs text-muted leading-relaxed">
+                    <p>
+                      <span className="font-medium text-ink">نبضة المخطط:</span>{" "}
+                      {chapterArcContext.chapterBeat.plotBeat}
+                    </p>
+                    <p>
+                      <span className="font-medium text-ink">الجسر الزمني:</span>{" "}
+                      {chapterArcContext.chapterBeat.transitionIn || "—"} ←{" "}
+                      {chapterArcContext.chapterBeat.transitionOut || "—"}
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-muted mb-1">هدف الفصل</label>
                 <textarea
                   rows={2}
                   value={chapter.plan.objective}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextPlan: ChapterEntry["plan"] = {
+                      ...chapter.plan,
+                      objective: e.target.value,
+                      updatedAt: new Date().toISOString(),
+                    };
                     updateChapter((ch) => ({
                       ...ch,
-                      plan: { ...ch.plan, objective: e.target.value },
-                    }))
-                  }
+                      plan: { ...ch.plan, objective: nextPlan.objective, updatedAt: nextPlan.updatedAt },
+                    }));
+                    scheduleChapterPatch(project.id, chapter.id, { plan: nextPlan });
+                  }}
                   className="w-full px-3 py-2 text-sm bg-paper border border-line rounded-md text-ink leading-relaxed"
                 />
               </div>
@@ -2580,12 +3070,18 @@ export function WorkspaceView({
                 <textarea
                   rows={2}
                   value={chapter.plan.closingHook}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextPlan: ChapterEntry["plan"] = {
+                      ...chapter.plan,
+                      closingHook: e.target.value,
+                      updatedAt: new Date().toISOString(),
+                    };
                     updateChapter((ch) => ({
                       ...ch,
-                      plan: { ...ch.plan, closingHook: e.target.value },
-                    }))
-                  }
+                      plan: { ...ch.plan, closingHook: nextPlan.closingHook, updatedAt: nextPlan.updatedAt },
+                    }));
+                    scheduleChapterPatch(project.id, chapter.id, { plan: nextPlan });
+                  }}
                   className="w-full px-3 py-2 text-sm bg-paper border border-line rounded-md text-ink leading-relaxed"
                 />
               </div>
@@ -2620,6 +3116,29 @@ export function WorkspaceView({
               </div>
             </div>
 
+            {planCausalityReport.issues.length > 0 && (
+              <div className="p-3.5 bg-paper border border-amber-500/35 rounded-lg space-y-1.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>تنبيهات التسلسل الزمني والربط السببي ({planCausalityReport.issues.length})</span>
+                </div>
+                <ul className="space-y-1 text-xs text-muted list-disc list-inside leading-relaxed">
+                  {planCausalityReport.issues.map((iss) => (
+                    <li
+                      key={iss.id}
+                      className={
+                        iss.severity === "error"
+                          ? "text-red-700 dark:text-red-300 font-medium"
+                          : undefined
+                      }
+                    >
+                      <span className="font-medium text-ink">{iss.category}:</span> {iss.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="pt-2 border-t border-line space-y-3">
               <h3 className="text-sm font-semibold text-ink">مشاهد الفصل المرتبة</h3>
               {chapter.plan.scenes.length === 0 ? (
@@ -2628,47 +3147,136 @@ export function WorkspaceView({
                 </p>
               ) : (
                 <div className="divide-y divide-line border border-line rounded-lg overflow-hidden">
-                  {chapter.plan.scenes.map((sc, idx) => (
-                    <div key={sc.id} className="p-4 bg-paper/50 space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-semibold text-ink">
-                          {idx + 1}. {sc.title}
-                        </p>
-                        <div className="flex items-center gap-2">
-                          {typeof sc.panelBudget === "number" && sc.panelBudget > 0 && (
-                            <span className="px-2 py-0.5 text-[11px] font-medium bg-accent/10 text-accent rounded tabular-nums">
-                              ~{sc.panelBudget} لوحات
-                            </span>
-                          )}
-                          <p className="text-xs text-muted">
-                            {sc.locationName} · {sc.timeOfDay} · {sc.charactersInScene.join("، ")}
+                  {chapter.plan.scenes.map((sc, idx) => {
+                    const patchSceneField = (patch: Partial<typeof sc>) => {
+                      const nextScenes = chapter.plan.scenes.map((item) =>
+                        item.id === sc.id ? { ...item, ...patch } : item,
+                      );
+                      const nextPlan: ChapterEntry["plan"] = {
+                        ...chapter.plan,
+                        scenes: nextScenes,
+                        updatedAt: new Date().toISOString(),
+                      };
+                      updateChapter((ch) => ({
+                        ...ch,
+                        plan: nextPlan,
+                      }));
+                      scheduleChapterPatch(project.id, chapter.id, { plan: nextPlan });
+                    };
+                    return (
+                      <div key={sc.id} className="p-4 bg-paper/50 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-sm font-semibold text-ink">
+                            {idx + 1}. {sc.title}
                           </p>
-                          <button
-                            type="button"
-                            aria-label="حذف المشهد"
-                            onClick={() =>
-                              updateChapter((ch) => ({
-                                ...ch,
-                                plan: {
-                                  ...ch.plan,
-                                  scenes: ch.plan.scenes.filter((x) => x.id !== sc.id),
-                                },
-                              }))
-                            }
-                            className="p-1 text-muted hover:text-red-700 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                            {sc.clockTime && (
+                              <span className="font-mono font-semibold text-ink tabular-nums">
+                                {sc.clockTime}
+                              </span>
+                            )}
+                            {sc.clockTime && <span>·</span>}
+                            {typeof sc.panelBudget === "number" && sc.panelBudget > 0 && (
+                              <>
+                                <span className="font-medium text-accent tabular-nums">
+                                  ~{sc.panelBudget} لوحات
+                                </span>
+                                <span>·</span>
+                              </>
+                            )}
+                            <span>
+                              {sc.locationName} · {sc.timeOfDay}
+                              {sc.charactersInScene.length > 0 ? ` · ${sc.charactersInScene.join("، ")}` : ""}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="حذف المشهد"
+                              onClick={() => {
+                                const nextPlan: ChapterEntry["plan"] = {
+                                  ...chapter.plan,
+                                  scenes: chapter.plan.scenes.filter((x) => x.id !== sc.id),
+                                  updatedAt: new Date().toISOString(),
+                                };
+                                updateChapter((ch) => ({
+                                  ...ch,
+                                  plan: {
+                                    ...ch.plan,
+                                    scenes: ch.plan.scenes.filter((x) => x.id !== sc.id),
+                                    updatedAt: nextPlan.updatedAt,
+                                  },
+                                }));
+                                void patchProjectEntity({
+                                  projectId: project.id,
+                                  kind: "chapter",
+                                  chapterId: chapter.id,
+                                  patch: { plan: nextPlan },
+                                  keepalive: true,
+                                });
+                              }}
+                              className="p-1 text-muted hover:text-red-700 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-xs text-ink leading-relaxed">
+                          <span className="text-muted">الصراع:</span> {sc.conflict}
+                        </p>
+                        <p className="text-xs text-ink leading-relaxed">
+                          <span className="text-muted">التغير في نهاية المشهد:</span> {sc.outcomeShift}
+                        </p>
+                        <div className="grid grid-cols-1 md:grid-cols-12 gap-2 pt-2 border-t border-line/70">
+                          <label className="md:col-span-2 block">
+                            <span className="block text-[11px] text-muted mb-1">التوقيت الساعي</span>
+                            <input
+                              type="text"
+                              value={sc.clockTime || ""}
+                              placeholder="23:54"
+                              onChange={(e) => patchSceneField({ clockTime: e.target.value })}
+                              className="w-full px-2.5 py-1.5 text-xs bg-sheet border border-line rounded text-ink font-mono tabular-nums"
+                            />
+                          </label>
+                          <label className="md:col-span-5 block">
+                            <span className="block text-[11px] text-muted mb-1">وسيلة الوصول والانتقال</span>
+                            <input
+                              type="text"
+                              value={sc.entryTransition || ""}
+                              placeholder="كيف وصلت الشخصية للموقع؟ (سيارة، ركض، درج...)"
+                              onChange={(e) => patchSceneField({ entryTransition: e.target.value })}
+                              className="w-full px-2.5 py-1.5 text-xs bg-sheet border border-line rounded text-ink"
+                            />
+                          </label>
+                          <label className="md:col-span-5 block">
+                            <span className="block text-[11px] text-muted mb-1">الأغراض المرئية الإلزامية</span>
+                            <input
+                              type="text"
+                              value={(sc.requiredProps || []).join("، ")}
+                              placeholder="شاشة الهاتف بالرسالة، التذكرة المخرومة، ساعة الجيب..."
+                              onChange={(e) =>
+                                patchSceneField({
+                                  requiredProps: e.target.value
+                                    .split(/[،,;]+/)
+                                    .map((x) => x.trim())
+                                    .filter(Boolean),
+                                })
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs bg-sheet border border-line rounded text-ink"
+                            />
+                          </label>
+                          <label className="md:col-span-12 block">
+                            <span className="block text-[11px] text-muted mb-1">الرابط السببي مع المشهد السابق</span>
+                            <input
+                              type="text"
+                              value={sc.causalLink || ""}
+                              placeholder="السبب الفيزيائي أو الزمني الذي دفع الشخصية من الحدث السابق إلى هذا المشهد..."
+                              onChange={(e) => patchSceneField({ causalLink: e.target.value })}
+                              className="w-full px-2.5 py-1.5 text-xs bg-sheet border border-line rounded text-ink"
+                            />
+                          </label>
                         </div>
                       </div>
-                      <p className="text-xs text-ink leading-relaxed">
-                        <span className="text-muted">الصراع:</span> {sc.conflict}
-                      </p>
-                      <p className="text-xs text-ink leading-relaxed">
-                        <span className="text-muted">التغير في نهاية المشهد:</span> {sc.outcomeShift}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -2689,10 +3297,31 @@ export function WorkspaceView({
                 />
                 <input
                   type="text"
+                  value={newSceneClock}
+                  onChange={(e) => setNewSceneClock(e.target.value)}
+                  placeholder="التوقيت (23:54)"
+                  className="md:col-span-2 px-3 py-2 text-xs bg-paper border border-line rounded-md text-ink font-mono tabular-nums"
+                />
+                <input
+                  type="text"
                   value={newSceneConflict}
                   onChange={(e) => setNewSceneConflict(e.target.value)}
                   placeholder="الصراع الرئيسي في المشهد..."
                   className="md:col-span-4 px-3 py-2 text-xs bg-paper border border-line rounded-md text-ink"
+                />
+                <input
+                  type="text"
+                  value={newSceneEntry}
+                  onChange={(e) => setNewSceneEntry(e.target.value)}
+                  placeholder="وسيلة الوصول (سيارة، ركض، درج...)"
+                  className="md:col-span-5 px-3 py-2 text-xs bg-paper border border-line rounded-md text-ink"
+                />
+                <input
+                  type="text"
+                  value={newSceneProps}
+                  onChange={(e) => setNewSceneProps(e.target.value)}
+                  placeholder="الأغراض المرئية الإلزامية (مفصولة بفاصلة)..."
+                  className="md:col-span-5 px-3 py-2 text-xs bg-paper border border-line rounded-md text-ink"
                 />
                 <button
                   type="submit"
@@ -2726,12 +3355,20 @@ export function WorkspaceView({
                   {chapter.revisions.length > 0 && (
                     <select
                       value={activeRevision?.id || ""}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextActiveId = e.target.value;
                         updateChapter((ch) => ({
                           ...ch,
-                          activeRevisionId: e.target.value,
-                        }))
-                      }
+                          activeRevisionId: nextActiveId,
+                        }));
+                        void patchProjectEntity({
+                          projectId: project.id,
+                          kind: "chapter",
+                          chapterId: chapter.id,
+                          patch: { activeRevisionId: nextActiveId },
+                          keepalive: true,
+                        });
+                      }}
                       className="px-2.5 py-1 text-xs bg-paper border border-line-strong rounded-md text-ink"
                     >
                       {chapter.revisions.map((r) => (
@@ -2856,23 +3493,37 @@ export function WorkspaceView({
                   <button
                     type="button"
                     onClick={() => {
+                      const nowIso = new Date().toISOString();
                       const manualRev: ChapterRevision = {
                         id: `rev-${Date.now()}`,
                         revisionNumber: 1,
                         text: "المشهد 1:\n",
                         recapAfter: "",
-                        createdAt: new Date().toISOString(),
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
                         sourceLabel: "كتابة يدوية",
                         providerRunId: null,
                         approvalStatus: "pending",
                         note: "مسودة يدوية جديدة.",
                       };
+                      const nextRevs = [manualRev];
                       updateChapter((ch) => ({
                         ...ch,
-                        revisions: [manualRev],
+                        revisions: nextRevs,
                         activeRevisionId: manualRev.id,
                         status: "drafting",
                       }));
+                      void patchProjectEntity({
+                        projectId: project.id,
+                        kind: "chapter",
+                        chapterId: chapter.id,
+                        patch: {
+                          revisions: nextRevs,
+                          activeRevisionId: manualRev.id,
+                          status: "drafting",
+                        },
+                        keepalive: true,
+                      });
                     }}
                     className="px-4 py-2 text-xs font-medium border border-line-strong text-ink rounded-md hover:bg-subtle cursor-pointer"
                   >
@@ -2937,13 +3588,28 @@ export function WorkspaceView({
                         <button
                           type="button"
                           onClick={() => {
+                            const nowIso = new Date().toISOString();
+                            const nextRevs = chapter.revisions.map((r) =>
+                              r.id === activeRevision.id
+                                ? {
+                                    ...r,
+                                    updatedAt: nowIso,
+                                    text: r.text.trim()
+                                      ? `${r.text.trim()}\n\n${MANHWA_SCRIPT_TEMPLATE}`
+                                      : MANHWA_SCRIPT_TEMPLATE,
+                                  }
+                                : r,
+                            );
+                            const nextEditedAfterCanon =
+                              chapter.status === "canon" ? true : chapter.editedAfterCanon;
                             updateChapter((ch) => ({
                               ...ch,
-                              editedAfterCanon: ch.status === "canon" ? true : ch.editedAfterCanon,
+                              editedAfterCanon: nextEditedAfterCanon,
                               revisions: ch.revisions.map((r) =>
                                 r.id === activeRevision.id
                                   ? {
                                       ...r,
+                                      updatedAt: nowIso,
                                       text: r.text.trim()
                                         ? `${r.text.trim()}\n\n${MANHWA_SCRIPT_TEMPLATE}`
                                         : MANHWA_SCRIPT_TEMPLATE,
@@ -2951,6 +3617,16 @@ export function WorkspaceView({
                                   : r,
                               ),
                             }));
+                            void patchProjectEntity({
+                              projectId: project.id,
+                              kind: "chapter",
+                              chapterId: chapter.id,
+                              patch: {
+                                editedAfterCanon: nextEditedAfterCanon,
+                                revisions: nextRevs,
+                              },
+                              keepalive: true,
+                            });
                             onNotify("أُدرج قالب سكربت مانهوا جاهز بصيغة Fountain-JS.");
                           }}
                           className="px-2.5 py-1 border border-line-strong text-ink rounded hover:bg-subtle cursor-pointer"
@@ -2962,12 +3638,23 @@ export function WorkspaceView({
                             type="button"
                             onClick={() => {
                               const fnt = exportChapterToFountain(project, chapter);
+                              const nowIso = new Date().toISOString();
+                              const nextRevs = chapter.revisions.map((r) =>
+                                r.id === activeRevision.id ? { ...r, text: fnt, updatedAt: nowIso } : r,
+                              );
                               updateChapter((ch) => ({
                                 ...ch,
                                 revisions: ch.revisions.map((r) =>
-                                  r.id === activeRevision.id ? { ...r, text: fnt } : r,
+                                  r.id === activeRevision.id ? { ...r, text: fnt, updatedAt: nowIso } : r,
                                 ),
                               }));
+                              void patchProjectEntity({
+                                projectId: project.id,
+                                kind: "chapter",
+                                chapterId: chapter.id,
+                                patch: { revisions: nextRevs },
+                                keepalive: true,
+                              });
                               onNotify("سُحبت لوحات الفصل وفقاعاته الحالية إلى سكربت Fountain قابل للتحرير.");
                             }}
                             className="px-2.5 py-1 border border-line-strong text-ink rounded hover:bg-subtle cursor-pointer"
@@ -3004,6 +3691,7 @@ export function WorkspaceView({
                               chapter.plan,
                               convertedRaw,
                             ).panels;
+                            const nextPanels = [...chapter.panels, ...convertedBound];
                             onUpdateProject((prev) => {
                               const prevMerged = mergeExtractedBible(prev, localExtracted, chapter.number).project;
                               return {
@@ -3015,6 +3703,13 @@ export function WorkspaceView({
                                 ),
                                 updatedAt: new Date().toISOString().slice(0, 10),
                               };
+                            });
+                            void patchProjectEntity({
+                              projectId: project.id,
+                              kind: "chapter",
+                              chapterId: chapter.id,
+                              patch: { panels: nextPanels },
+                              keepalive: true,
                             });
                             if (convertedBound[0]) setSelectedPanelId(convertedBound[0].id);
                             setStageTab("storyboard");
@@ -3058,13 +3753,22 @@ export function WorkspaceView({
                     value={activeRevision.text}
                     onChange={(e) => {
                       const val = e.target.value;
+                      const nowIso = new Date().toISOString();
+                      const nextRevs = chapter.revisions.map((r) =>
+                        r.id === activeRevision.id ? { ...r, text: val, updatedAt: nowIso } : r,
+                      );
                       updateChapter((ch) => ({
                         ...ch,
                         editedAfterCanon: ch.status === "canon" ? true : ch.editedAfterCanon,
                         revisions: ch.revisions.map((r) =>
-                          r.id === activeRevision.id ? { ...r, text: val } : r,
+                          r.id === activeRevision.id ? { ...r, text: val, updatedAt: nowIso } : r,
                         ),
                       }));
+                      scheduleChapterPatch(project.id, chapter.id, {
+                        editedAfterCanon:
+                          chapter.status === "canon" ? true : chapter.editedAfterCanon,
+                        revisions: nextRevs,
+                      });
                     }}
                     placeholder={"اكتب سكربت المانهوا باستخدام ## لوحة 1، [لقطة: ...]، [مؤثر: تركيز]، > سرد، طارق: (همس) الحوار..."}
                     className="w-full p-4 text-sm font-sans leading-loose bg-paper border border-line rounded-lg text-ink focus:outline-none focus:border-accent"
@@ -3119,12 +3823,23 @@ export function WorkspaceView({
                         value={activeRevision.recapAfter}
                         onChange={(e) => {
                           const val = e.target.value;
+                          const nowIso = new Date().toISOString();
+                          const nextRevs = chapter.revisions.map((r) =>
+                            r.id === activeRevision.id
+                              ? { ...r, recapAfter: val, updatedAt: nowIso }
+                              : r,
+                          );
                           updateChapter((ch) => ({
                             ...ch,
                             revisions: ch.revisions.map((r) =>
-                              r.id === activeRevision.id ? { ...r, recapAfter: val } : r,
+                              r.id === activeRevision.id
+                                ? { ...r, recapAfter: val, updatedAt: nowIso }
+                                : r,
                             ),
                           }));
+                          scheduleChapterPatch(project.id, chapter.id, {
+                            revisions: nextRevs,
+                          });
                         }}
                         className="w-full px-3 py-2 text-sm bg-paper border border-line rounded-md text-ink"
                       />
@@ -3283,6 +3998,13 @@ export function WorkspaceView({
                     disabled={busyAction !== null}
                     onClick={() => {
                       updateChapter((ch) => ({ ...ch, panels: [] }));
+                      void patchProjectEntity({
+                        projectId: project.id,
+                        kind: "chapter",
+                        chapterId: chapter.id,
+                        patch: { panels: [] },
+                        keepalive: true,
+                      });
                       setSelectedPanelId("");
                       onNotify("تم مسح لوحات الفصل الحالية.");
                     }}
@@ -3306,6 +4028,12 @@ export function WorkspaceView({
                         strictReferenceLock: nextVal,
                         updatedAt: new Date().toISOString().slice(0, 10),
                       }));
+                      void patchProjectEntity({
+                        projectId: project.id,
+                        kind: "project-meta",
+                        patch: { strictReferenceLock: nextVal },
+                        keepalive: true,
+                      });
                       onNotify(
                         nextVal
                           ? "تم تفعيل القفل الصارم لصور المراجع — لن يُحوَّل الرسم لمزود نصّي فقط."
@@ -3407,7 +4135,15 @@ export function WorkspaceView({
                         const reader = new FileReader();
                         reader.onload = () => {
                           const dataUrl = String(reader.result);
-                          updateChapter((ch) => ({ ...ch, coverImageUrl: dataUrl }));
+                          const nowIso = new Date().toISOString();
+                          updateChapter((ch) => ({ ...ch, coverImageUrl: dataUrl, coverUpdatedAt: nowIso }));
+                          void patchProjectEntity({
+                            projectId: project.id,
+                            kind: "chapter",
+                            chapterId: chapter.id,
+                            patch: { coverImageUrl: dataUrl, coverUpdatedAt: nowIso },
+                            keepalive: true,
+                          });
                           onNotify("تم تحديث غلاف الفصل العمودي (2:3).");
                         };
                         reader.readAsDataURL(f);
@@ -3419,7 +4155,19 @@ export function WorkspaceView({
                     <button
                       type="button"
                       onClick={() => {
-                        updateChapter((ch) => ({ ...ch, coverImageUrl: project.seriesCoverUrl }));
+                        const nowIso = new Date().toISOString();
+                        updateChapter((ch) => ({
+                          ...ch,
+                          coverImageUrl: project.seriesCoverUrl,
+                          coverUpdatedAt: nowIso,
+                        }));
+                        void patchProjectEntity({
+                          projectId: project.id,
+                          kind: "chapter",
+                          chapterId: chapter.id,
+                          patch: { coverImageUrl: project.seriesCoverUrl, coverUpdatedAt: nowIso },
+                          keepalive: true,
+                        });
                         onNotify("تم تطبيق غلاف العمل الرسمي على هذا الفصل.");
                       }}
                       className="px-2.5 py-1.5 text-xs border border-line-strong text-ink rounded-md hover:bg-subtle cursor-pointer whitespace-nowrap"
@@ -3431,11 +4179,22 @@ export function WorkspaceView({
                     <button
                       type="button"
                       onClick={() => {
+                        const nowIso = new Date().toISOString();
                         onUpdateProject((prev) => ({
                           ...prev,
                           seriesCoverUrl: chapter.coverImageUrl,
-                          updatedAt: new Date().toISOString().slice(0, 10),
+                          seriesCoverUpdatedAt: nowIso,
+                          updatedAt: nowIso.slice(0, 10),
                         }));
+                        void patchProjectEntity({
+                          projectId: project.id,
+                          kind: "project-meta",
+                          patch: {
+                            seriesCoverUrl: chapter.coverImageUrl,
+                            seriesCoverUpdatedAt: nowIso,
+                          },
+                          keepalive: true,
+                        });
                         onNotify("تم اعتماد هذا الغلاف كغلاف العمل الرسمي.");
                       }}
                       className="px-2.5 py-1.5 text-xs border border-line text-accent rounded-md hover:bg-subtle cursor-pointer whitespace-nowrap"
@@ -3446,7 +4205,17 @@ export function WorkspaceView({
                   {chapter.coverImageUrl && (
                     <button
                       type="button"
-                      onClick={() => updateChapter((ch) => ({ ...ch, coverImageUrl: null }))}
+                      onClick={() => {
+                        const nowIso = new Date().toISOString();
+                        updateChapter((ch) => ({ ...ch, coverImageUrl: null, coverUpdatedAt: nowIso }));
+                        void patchProjectEntity({
+                          projectId: project.id,
+                          kind: "chapter",
+                          chapterId: chapter.id,
+                          patch: { coverImageUrl: null, coverUpdatedAt: nowIso },
+                          keepalive: true,
+                        });
+                      }}
                       className="px-2.5 py-1.5 text-xs text-muted hover:text-red-700 rounded hover:bg-subtle cursor-pointer"
                     >
                       إزالة
@@ -3465,6 +4234,13 @@ export function WorkspaceView({
                         onChange={(e) => {
                           const nextSize = e.target.value as NonNullable<ChapterEntry["standardSize"]>;
                           updateChapter((ch) => ({ ...ch, standardSize: nextSize }));
+                          void patchProjectEntity({
+                            projectId: project.id,
+                            kind: "chapter",
+                            chapterId: chapter.id,
+                            patch: { standardSize: nextSize },
+                            keepalive: true,
+                          });
                         }}
                         className="flex-1 px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
                       >
@@ -3478,10 +4254,21 @@ export function WorkspaceView({
                         type="button"
                         onClick={() => {
                           const spec = resolveChapterSize(chapter.standardSize);
+                          const unifiedPanels = chapter.panels.map((p) => ({
+                            ...p,
+                            panelFormat: spec.panelFormat,
+                          }));
                           updateChapter((ch) => ({
                             ...ch,
-                            panels: ch.panels.map((p) => ({ ...p, panelFormat: spec.panelFormat })),
+                            panels: unifiedPanels,
                           }));
+                          void patchProjectEntity({
+                            projectId: project.id,
+                            kind: "chapter",
+                            chapterId: chapter.id,
+                            patch: { panels: unifiedPanels },
+                            keepalive: true,
+                          });
                           onNotify(`تم توحيد كل لوحات الفصل على ${spec.label}.`);
                         }}
                         className="px-2.5 py-1.5 border border-line-strong text-ink rounded hover:bg-subtle whitespace-nowrap cursor-pointer"
@@ -3498,7 +4285,11 @@ export function WorkspaceView({
                     <input
                       type="text"
                       value={chapter.actionRefNote || ""}
-                      onChange={(e) => updateChapter((ch) => ({ ...ch, actionRefNote: e.target.value }))}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        updateChapter((ch) => ({ ...ch, actionRefNote: val }));
+                        scheduleChapterPatch(project.id, chapter.id, { actionRefNote: val });
+                      }}
                       placeholder="مثال: زوايا منخفضة حادة، خطوط سرعة مائلة، تباين ظلال عالٍ، إيقاع قتال عمودي متسارع..."
                       className="w-full px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
                     />
@@ -3698,22 +4489,28 @@ export function WorkspaceView({
                           </label>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const nextApproval =
+                                selectedPanel.approvalStatus === "approved"
+                                  ? ("pending" as const)
+                                  : ("approved" as const);
                               updateChapter((ch) => ({
                                 ...ch,
                                 panels: ch.panels.map((p) =>
                                   p.id === selectedPanel.id
-                                    ? {
-                                        ...p,
-                                        approvalStatus:
-                                          p.approvalStatus === "approved"
-                                            ? "pending"
-                                            : "approved",
-                                      }
+                                    ? { ...p, approvalStatus: nextApproval }
                                     : p,
                                 ),
-                              }))
-                            }
+                              }));
+                              void patchProjectEntity({
+                                projectId: project.id,
+                                kind: "panel",
+                                chapterId: chapter.id,
+                                entityId: selectedPanel.id,
+                                patch: { approvalStatus: nextApproval },
+                                keepalive: true,
+                              });
+                            }}
                             className={`px-3 py-1.5 text-xs font-medium rounded-md cursor-pointer whitespace-nowrap ${
                               selectedPanel.approvalStatus === "approved"
                                 ? "bg-emerald-700 text-white"
@@ -3728,10 +4525,20 @@ export function WorkspaceView({
                             type="button"
                             aria-label="حذف اللوحة"
                             onClick={() => {
+                              const remainingPanels = chapter.panels.filter(
+                                (p) => p.id !== selectedPanel.id,
+                              );
                               updateChapter((ch) => ({
                                 ...ch,
                                 panels: ch.panels.filter((p) => p.id !== selectedPanel.id),
                               }));
+                              void patchProjectEntity({
+                                projectId: project.id,
+                                kind: "chapter",
+                                chapterId: chapter.id,
+                                patch: { panels: remainingPanels },
+                                keepalive: true,
+                              });
                               setSelectedPanelId("");
                               onNotify("حُذفت اللوحة من الفصل.");
                             }}
@@ -3940,6 +4747,138 @@ export function WorkspaceView({
                           />
                         )}
                       </div>
+
+                      {/* Non-blocking Post-Generation Visual QC Strip */}
+                      {selectedPanel.imageUrl && (
+                        <div className="space-y-2">
+                          {inspectingPanelId === selectedPanel.id ? (
+                            <div className="flex items-center gap-2 px-3 py-2 text-xs text-muted border border-line rounded-md bg-paper">
+                              <Loader2 className="w-3.5 h-3.5 animate-spin text-accent shrink-0" />
+                              <span>جارٍ الفحص البصري للوحة (الوجه · اللبس · الفيزياء · المعالم · اليدين)...</span>
+                            </div>
+                          ) : selectedPanel.qualityAudit ? (
+                            selectedPanel.qualityAudit.verdict === "pass" ? (
+                              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs border border-emerald-500/30 rounded-md bg-emerald-500/5">
+                                <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+                                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                                  <span className="tabular-nums font-medium whitespace-nowrap">
+                                    اجتاز الفحص البصري · {selectedPanel.qualityAudit.score}/100
+                                  </span>
+                                  <span className="text-muted">· {selectedPanel.qualityAudit.summaryAr}</span>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={inspectingPanelId !== null || busyAction !== null}
+                                  onClick={() =>
+                                    void runPanelVisualQc(
+                                      selectedPanel,
+                                      project,
+                                      chapter,
+                                      selectedPanel.imageUrl!,
+                                      true,
+                                    )
+                                  }
+                                  className="px-2 py-1 text-[11px] font-medium border border-line-strong text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                >
+                                  إعادة الفحص
+                                </button>
+                              </div>
+                            ) : (
+                              <div
+                                className={`px-3.5 py-2.5 text-xs border rounded-md space-y-2 ${
+                                  selectedPanel.qualityAudit.verdict === "fail"
+                                    ? "border-red-500/35 bg-red-500/5"
+                                    : "border-amber-500/35 bg-amber-500/5"
+                                }`}
+                              >
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div
+                                    className={`flex items-center gap-2 ${
+                                      selectedPanel.qualityAudit.verdict === "fail"
+                                        ? "text-red-700 dark:text-red-400"
+                                        : "text-amber-700 dark:text-amber-400"
+                                    }`}
+                                  >
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    <span className="font-semibold tabular-nums whitespace-nowrap">
+                                      تنبيه جودة بصرية · {selectedPanel.qualityAudit.score}/100
+                                    </span>
+                                    <span className="text-ink font-normal">
+                                      · {selectedPanel.qualityAudit.summaryAr}
+                                    </span>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={busyAction !== null || inspectingPanelId !== null}
+                                      onClick={() => handleRegenerateWithQcFix(selectedPanel)}
+                                      className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium bg-accent text-white dark:text-slate-950 rounded hover:opacity-90 disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                    >
+                                      {busyAction === "image-preview" ? (
+                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                      ) : (
+                                        <Sparkles className="w-3 h-3" />
+                                      )}
+                                      <span>إعادة توليد بنسخة أدق</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inspectingPanelId !== null || busyAction !== null}
+                                      onClick={() =>
+                                        void runPanelVisualQc(
+                                          selectedPanel,
+                                          project,
+                                          chapter,
+                                          selectedPanel.imageUrl!,
+                                          true,
+                                        )
+                                      }
+                                      className="px-2 py-1 text-[11px] font-medium border border-line-strong text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                                    >
+                                      إعادة الفحص
+                                    </button>
+                                  </div>
+                                </div>
+                                {selectedPanel.qualityAudit.issues.length > 0 && (
+                                  <ul className="space-y-1 pr-4 list-disc text-ink/90">
+                                    {selectedPanel.qualityAudit.issues.map((issue, idx) => (
+                                      <li key={`${issue.category}-${idx}`}>
+                                        <span className="font-medium text-ink">
+                                          {QC_CATEGORY_AR[issue.category]}:
+                                        </span>{" "}
+                                        <span>{issue.messageAr}</span>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            )
+                          ) : (
+                            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs border border-line rounded-md bg-paper">
+                              <span className="text-muted">
+                                لم تُفحص هذه اللوحة بصريًا بعد (تشمل الوجه واللبس والفيزياء والمعالم واليدين).
+                              </span>
+                              <button
+                                type="button"
+                                disabled={inspectingPanelId !== null || busyAction !== null}
+                                onClick={() =>
+                                  void runPanelVisualQc(
+                                    selectedPanel,
+                                    project,
+                                    chapter,
+                                    selectedPanel.imageUrl!,
+                                    true,
+                                  )
+                                }
+                                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium border border-line-strong text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                              >
+                                <ShieldCheck className="w-3 h-3 text-accent" />
+                                <span>فحص اللوحة بصريًا</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {/* Identity & Reference Lock Controls for This Panel */}
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs bg-paper p-3.5 rounded-lg border border-line">
@@ -4429,6 +5368,28 @@ export function WorkspaceView({
                                 </div>
                               );
                             })()}
+                          </div>
+                          <div className="pt-1.5 border-t border-line text-[11px] text-muted flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="font-medium text-ink whitespace-nowrap">
+                              الأقفال المفعّلة:
+                            </span>
+                            <span className="whitespace-nowrap">قصّة الوجه + زاوية الجسم + زاوية المكان</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="whitespace-nowrap">
+                              {compiledPrompt?.physicsMode === "scene-intentional-float"
+                                ? "فيزياء مرنة (طفو/طيران مقصود بالمشهد)"
+                                : compiledPrompt?.physicsMode === "world-allows-float"
+                                  ? "فيزياء عالم عائم (المباني الطائرة مسموحة)"
+                                  : "فيزياء واقعية مشددة (جاذبية وظلال تلامس)"}
+                            </span>
+                            {compiledPrompt?.mandatoryLandmarks && compiledPrompt.mandatoryLandmarks.length > 0 && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-ink/80">
+                                  معالم إلزامية: {compiledPrompt.mandatoryLandmarks.slice(0, 4).join(" · ")}
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 

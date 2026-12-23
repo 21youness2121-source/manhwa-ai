@@ -155,6 +155,54 @@ const ARABIC_TO_ENGLISH_VISUAL_TERMS: [RegExp, string][] = [
   [/سماء\s*حمراء|سماء\s*متشققه?/gi, "fractured crimson stormy sky"],
   [/بارد|ببرود/gi, "cold emotionless expression"],
   [/صمت/gi, "heavy tense silence"],
+  // Architectural, Automated Complex, Station, Clockwork, & Custom Fixed Landmarks
+  [/المجمع\s*الآلي|مجمع\s*آلي/gi, "automated mechanical industrial complex with interlocking gears, steel walkways, and pipe conduits"],
+  [/أذرع\s*(?:آلية|ميكانيكية)|ذراع\s*(?:آلية|ميكانيكية)/gi, "articulated mechanical steel robotic arms"],
+  [/تروس\s*(?:عملاقة|معدنية|نحاسية)?|تروس/gi, "giant interlocking brass and steel clockwork gears"],
+  [/أنابيب\s*(?:بخار|معدنية|نحاسية)?|أنابيب/gi, "pressurized steam pipes and metallic conduits"],
+  [/حجرة\s*(?:التذاكر|تذاكر)\s*(?:الزجاجية)?|كشك\s*التذاكر/gi, "glass-walled vintage ticket booth enclosure"],
+  [/الرصيف\s*الرابع|رصيف\s*(?:القطار|المحطة)?/gi, "numbered stone train station platform with tactile paving tiles"],
+  [/بلاط\s*الرصيف|بلاط/gi, "patterned stone platform floor tiles"],
+  [/ثلمة\s*(?:معدنية)?|شرم|خدش\s*عميق/gi, "distinct chipped metallic gouge notch in floor edge"],
+  [/ساعة\s*(?:برج|حائط|المحطة)|ساعة\s*عملاقة/gi, "large ornate brass tower clock face with frozen hands"],
+  [/ساعة\s*جيب|ساعة\s*يد/gi, "cracked vintage brass pocket wristwatch"],
+  [/محطة\s*(?:القطار|قطار|مترو|المسرح)?|محطة/gi, "grand vaulted iron-and-stone railway terminal station"],
+  [/مسرح|خشبة\s*المسرح/gi, "grand arched theater hall with velvet balconies"],
+  [/سكة\s*حديد|قضبان/gi, "iron railway tracks receding into mist"],
+  [/بوابة\s*(?:حديدية|معدنية|إلكترونية|زجاجية|حجرية)?|بوابة/gi, "tall ornate framed entrance gate"],
+  [/باب\s*(?:زجاجي|معدني|خشبي|حديدي)?/gi, "framed architectural doorway"],
+  [/نافورة\s*(?:حجرية|حديدية|مياه)?|نافورة/gi, "carved stone courtyard fountain"],
+  [/تمثال\s*(?:حجري|معدني|برونزي)?|تمثال/gi, "weathered monumental stone statue"],
+  [/أعمدة\s*(?:حجرية|فولاذية|نحاسية|رخامية)?|عمود/gi, "tall structural support pillars"],
+  [/درج\s*(?:لولبي|حجري|معدني|مكسور)?|سلالم/gi, "tiered architectural staircase"],
+  [/شاشات?\s*(?:مراقبة|عرض)?|لوحة\s*تحكم/gi, "industrial steel control console and glass indicator panels"],
+  [/كاميرات?\s*مراقبة/gi, "mounted ceiling surveillance optics"],
+  [/إضاءة\s*(?:نيون|كهرمانية|فوانيس|مصابيح|خافتة|باردة)/gi, "distinctive directional fixture lighting"],
+  [/مصابيح|فوانيس|شموع|ثريا/gi, "mounted architectural lamps and hanging chandeliers"],
+  [/زجاج\s*(?:مكسور|ملون|مغبر)?|واجهات?\s*زجاجية/gi, "framed industrial glass panels"],
+  [/مختبر|معمل|أجهزة\s*زجاجية/gi, "scientific laboratory benches with glass vessels and brass instruments"],
+  [/أرشيف|مكتبة|رفوف\s*كتب|خزائن/gi, "tall floor-to-ceiling archive bookshelves and file cabinets"],
+  [/سقف\s*(?:زجاجي|مقوس|معدني|قبو)?/gi, "high vaulted arched steel-and-glass ceiling"],
+  [/لوحة\s*مواعيد|لوحة\s*إعلانات/gi, "blank weathered station departure board"],
+  [/عربة\s*(?:سرية|قطار|نقل)?|مقطورة/gi, "heavy riveted iron railcar wagon"],
+  [/مرآب|كراج/gi, "dim industrial rail depot garage"],
+  [/صمام\s*(?:البخار|مضغوط)?|صمامات/gi, "pressurized brass steam valves"],
+  [/عتلة\s*(?:توصيل|تحويل)?|بندول/gi, "heavy iron pendulum and mechanical switching lever"],
+  [/كوة\s*(?:تهوية)?|فتحة\s*تهوية/gi, "barred iron ventilation grate"],
+  [/مكتب\s*(?:خشبي|مصقول)?|طاولة\s*خشبية/gi, "polished dark wooden desk"],
+  [/قفل\s*(?:إلكتروني|معدني)?|أبواب\s*مصفحة/gi, "armored steel double doors with lock mechanism"],
+  [/ساعة\s*(?:حائط|مركزية)?/gi, "ornate wall clock face with frozen hands"],
+  [/درابزين/gi, "wrought-iron balcony railing"],
+  [/مستودع|مخزن/gi, "cavernous dim brick-and-iron storage warehouse"],
+  [/رسالة\s*هاتفية|رسالة\s*نصية|إشعار\s*هاتف/gi, "glowing smartphone screen displaying an urgent text message"],
+  [/هاتف(?:ه|ها|ي)?|جوال(?:ه|ها|ي)?|موبايل/gi, "handheld glowing smartphone screen"],
+  [/تذكر(?:ة|ته|تها)\s*(?:مخرومة|قطار|صفراء)?|تذكرة/gi, "punched weathered paper train ticket"],
+  [/يقود|قيادة|سيار(?:ة|ته|تها|هم)|مركبة|دورية/gi, "driving dark sedan car with glowing headlights"],
+  [/مصباح(?:ه|ها)?\s*يدوي|كشاف(?:ه|ها)?/gi, "handheld flashlight beam cutting through fog"],
+  [/وشاح(?:ه|ها)?/gi, "snagged fabric scarf"],
+  [/طباشير|خط\s*طباشير/gi, "crisp white chalk line drawn on stone floor"],
+  [/دبوس\s*فضي/gi, "distinctive silver lapel pin"],
+  [/مخطط\s*(?:هندسي)?/gi, "unfolded aged architectural blueprint paper"],
 ];
 
 export type TurnaroundViewKey = "front" | "three-quarter" | "side" | "back";
@@ -216,8 +264,14 @@ export function buildRichEnvironmentVisualCue(
   shotContext?: string,
 ): string {
   const rawParts: string[] = [];
-  if (env?.englishDesc && env.englishDesc.trim()) {
-    rawParts.push(env.englishDesc.trim());
+
+  const cleanLandmarkText =
+    env?.landmarks && !/^(?:موقع\s+من|معالم\s)/i.test(env.landmarks.trim())
+      ? env.landmarks.trim()
+      : "";
+  const translatedLandmarks = cleanLandmarkText ? translateArabicVisualCues(cleanLandmarkText) : "";
+  if (translatedLandmarks) {
+    rawParts.push(translatedLandmarks);
   }
 
   const shotLower = (shotContext || "").toLowerCase();
@@ -232,6 +286,18 @@ export function buildRichEnvironmentVisualCue(
     rawParts.push("elevated vantage revealing floor layout and movement corridors");
   }
 
+  if (env?.englishDesc && env.englishDesc.trim()) {
+    const prunedEnglishDesc = env.englishDesc
+      .replace(/Architectural manhwa setting for[^,;]*/gi, "")
+      .replace(/single consistent weather and lighting[^,;]*/gi, "")
+      .replace(/blank weathered surfaces with zero[^,;]*/gi, "")
+      .replace(/zero (?:crowds|people)[^,;]*/gi, "")
+      .trim();
+    if (prunedEnglishDesc) {
+      rawParts.push(prunedEnglishDesc);
+    }
+  }
+
   const zonesText = env?.spatialZones
     ? [env.spatialZones.foreground, env.spatialZones.midground, env.spatialZones.background]
         .filter(Boolean)
@@ -241,7 +307,6 @@ export function buildRichEnvironmentVisualCue(
   const envRaw = env
     ? [
         env.name,
-        env.landmarks,
         env.compassLayout,
         zonesText,
         env.movementPaths,

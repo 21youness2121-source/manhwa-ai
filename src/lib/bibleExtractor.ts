@@ -1379,7 +1379,8 @@ export function extractBibleLocallyFromProject(
         .replace(/\s+(?:الذي|التي|حيث|عند|قبل|بعد|في|من|مع|تحت|فوق|وتدرك|لمقابلة|بأدلة|برجال|المتصلة).*$/, "")
         .trim();
       if (locCandidate.length >= 4 && locCandidate.length <= 48) {
-        registerEnv(locCandidate, undefined, `موقع من ${item.sourceNote}`);
+        const inferredPreset = inferSpatialArchetype(locCandidate, txt);
+        registerEnv(locCandidate, undefined, `${inferredPreset.midground}؛ ${inferredPreset.background}`);
       }
     }
   }
@@ -1824,7 +1825,7 @@ export function recommendEnvironmentExtras(
 
 function unifyEnglishLightingAndTextRules(raw: string): string {
   return (raw || "")
-    .replace(/\b(?:no text|without text|zero text|signage|signs with text|readable text)\b/gi, "")
+    .replace(/\b(?:no text|without text|zero text|signs with text|readable text)\b/gi, "")
     .replace(/\s{2,}/g, " ")
     .trim();
 }
@@ -1883,7 +1884,10 @@ export function enrichEnvironmentDetailsLocally(
     !env.compassLayout?.trim() ||
     env.compassLayout.trim() === "مدخل رئيسي أمامي وعمق معماري متدرج";
   const isGenericLandmarks =
-    !env.landmarks?.trim() || env.landmarks.trim().startsWith("معالم «") || env.landmarks.trim().startsWith("معالم ");
+    !env.landmarks?.trim() ||
+    env.landmarks.trim().startsWith("معالم «") ||
+    env.landmarks.trim().startsWith("معالم ") ||
+    /^موقع\s+من\b/i.test(env.landmarks.trim());
   const isGenericLighting =
     !env.lightingDefault?.trim() || env.lightingDefault.trim() === "إضاءة متوسطة متباينة";
   const isGenericWeather =

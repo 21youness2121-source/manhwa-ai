@@ -1,5 +1,5 @@
 import { AlertTriangle, Loader2, Lock, Maximize2, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2, Unlock, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type {
   BibleSubTab,
   CharacterEntityType,
@@ -33,7 +33,7 @@ import { compileCharacterSheetPrompt, compileEnvironmentSheetPrompt } from "../l
 import { resolveGuardrails } from "../lib/contentGuardrails";
 import { STUDIO_MOTION_CHOREOGRAPHY_PACK } from "../lib/motionLibrary";
 import { MANHWA_STYLE_PRESETS } from "../lib/promptCompiler";
-import { patchProjectEntity } from "../lib/storeSync";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 import { SafeImage } from "./SafeImage";
 
 interface BibleViewProps {
@@ -114,6 +114,31 @@ export function BibleView({
   const [newCameraAngle, setNewCameraAngle] = useState("");
   const [newNarrativeUse, setNewNarrativeUse] = useState("");
   const [newAxisRule, setNewAxisRule] = useState("");
+  const envPatchTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (envPatchTimerRef.current !== null) {
+        window.clearTimeout(envPatchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleEnvPatch = (envId: string, patch: Record<string, unknown>) => {
+    if (envPatchTimerRef.current !== null) {
+      window.clearTimeout(envPatchTimerRef.current);
+    }
+    envPatchTimerRef.current = window.setTimeout(() => {
+      envPatchTimerRef.current = null;
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "environment",
+        entityId: envId,
+        patch,
+        keepalive: true,
+      });
+    }, 450);
+  };
 
   const handleSyncBible = async (mode: "ai" | "local") => {
     const runId = `run-bible-${Date.now()}`;
@@ -233,17 +258,24 @@ export function BibleView({
           characterId: ch.id,
         }),
       });
-      const json = (await res.json()) as { imageUrl?: string; removedPercent?: number; error?: string };
+      const json = (await res.json()) as {
+        imageUrl?: string;
+        removedPercent?: number;
+        storeRevision?: number;
+        error?: string;
+      };
       if (!res.ok || !json.imageUrl) {
         onNotify(json.error || "تعذّر إزالة الخلفية.", true);
         return;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
       onUpdateProject((prev) => ({
         ...prev,
         characters: prev.characters.map((c) =>
-          c.id === ch.id ? { ...c, portraitUrl: json.imageUrl! } : c,
+          c.id === ch.id ? { ...c, portraitUrl: json.imageUrl!, portraitUpdatedAt: nowIso } : c,
         ),
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: nowIso.slice(0, 10),
       }));
       onNotify(`تم تحويل مرجع «${ch.canonicalName}» إلى PNG شفاف (أُزيل ${json.removedPercent ?? 0}% من الخلفية).`);
     } catch {
@@ -293,6 +325,22 @@ export function BibleView({
       const starterOutfit = defaultOutfitForCharacter(prev, item, 1, undefined, prev.outfits);
       item.primaryGarment = starterOutfit.garmentCategory;
       item.primaryColorHex = starterOutfit.primaryColorHex;
+      void patchProjectEntity({
+        projectId: prev.id,
+        kind: "character",
+        entityId: item.id,
+        patch: item as unknown as Record<string, unknown>,
+        upsert: true,
+        keepalive: true,
+      });
+      void patchProjectEntity({
+        projectId: prev.id,
+        kind: "outfit",
+        entityId: starterOutfit.id,
+        patch: starterOutfit as unknown as Record<string, unknown>,
+        upsert: true,
+        keepalive: true,
+      });
       return {
         ...prev,
         characters: [...prev.characters, item],
@@ -324,6 +372,14 @@ export function BibleView({
       ...prev,
       outfits: [...prev.outfits, item],
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "outfit",
+      entityId: item.id,
+      patch: item as unknown as Record<string, unknown>,
+      upsert: true,
+      keepalive: true,
+    });
     setNewOutfitLabel("");
     setNewOutfitDesc("");
     onNotify("أُضيف زي جديد إلى موسوعة الملابس.");
@@ -349,6 +405,14 @@ export function BibleView({
       ...prev,
       environments: [...prev.environments, enrichedItem],
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "environment",
+      entityId: enrichedItem.id,
+      patch: enrichedItem as unknown as Record<string, unknown>,
+      upsert: true,
+      keepalive: true,
+    });
     setNewEnvName("");
     setNewEnvLandmarks("");
     onNotify("أُضيف موقع جديد بكل حقوله المكانية وتم اختيار نمط الورقة الأنسب تلقائيًا.");
@@ -374,10 +438,17 @@ export function BibleView({
         }
         return;
       }
+      notifyServerRevision(json.storeRevision);
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((x) =>
-          x.id === env.id ? { ...x, referenceAngles: json.angles } : x,
+          x.id === env.id
+            ? {
+                ...x,
+                referenceAngles: json.angles,
+                referenceUpdatedAt: json.angles?.splitAt || new Date().toISOString(),
+              }
+            : x,
         ),
         updatedAt: new Date().toISOString().slice(0, 10),
       }));
@@ -469,17 +540,21 @@ export function BibleView({
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result);
+      const nowIso = new Date().toISOString();
       onUpdateProject((prev) => ({
         ...prev,
         characters: prev.characters.map((c) =>
-          c.id === charId ? { ...c, portraitUrl: dataUrl, referenceApproved: false } : c,
+          c.id === charId
+            ? { ...c, portraitUrl: dataUrl, portraitUpdatedAt: nowIso, referenceApproved: false }
+            : c,
         ),
       }));
       void patchProjectEntity({
         projectId: project.id,
         kind: "character",
         entityId: charId,
-        patch: { portraitUrl: dataUrl, referenceApproved: false },
+        patch: { portraitUrl: dataUrl, portraitUpdatedAt: nowIso, referenceApproved: false },
+        keepalive: true,
       });
       onNotify("تم تحديث الصورة المرجعية للشخصية؛ راجعها قبل الاعتماد.");
     };
@@ -490,17 +565,21 @@ export function BibleView({
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result);
+      const nowIso = new Date().toISOString();
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((e) =>
-          e.id === envId ? { ...e, referenceUrl: dataUrl, referenceAngles: undefined } : e,
+          e.id === envId
+            ? { ...e, referenceUrl: dataUrl, referenceUpdatedAt: nowIso, referenceAngles: undefined }
+            : e,
         ),
       }));
       void patchProjectEntity({
         projectId: project.id,
         kind: "environment",
         entityId: envId,
-        patch: { referenceUrl: dataUrl, referenceAngles: null },
+        patch: { referenceUrl: dataUrl, referenceUpdatedAt: nowIso, referenceAngles: null },
+        keepalive: true,
       });
       onNotify("تم تحديث الصورة المرجعية للموقع. إذا كانت ورقة متعددة الزوايا اضغط «تقسيم الورقة إلى 3 زوايا».");
     };
@@ -541,6 +620,7 @@ export function BibleView({
             kind: "character-portrait",
             entityId: char.id,
             preserveApproved: true,
+            sheetLayout: sheet.layout,
           },
         }),
       });
@@ -549,13 +629,33 @@ export function BibleView({
         onNotify(json.error || "تعذّر توليد ورقة الشخصية المرجعية من مزود الصور — يمكنك رفعها يدويًا.", true);
         return;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
+      const imageUrl = String(json.imageUrl);
+      if (!json.persisted) {
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "character",
+          entityId: char.id,
+          patch: {
+            ...char,
+            portraitUrl: imageUrl,
+            portraitUpdatedAt: nowIso,
+            sheetLayout: sheet.layout,
+            referenceApproved: true,
+          },
+          upsert: true,
+          keepalive: true,
+        });
+      }
       onUpdateProject((prev) => ({
         ...prev,
         characters: prev.characters.map((c) =>
           c.id === char.id
             ? {
                 ...c,
-                portraitUrl: String(json.imageUrl),
+                portraitUrl: imageUrl,
+                portraitUpdatedAt: nowIso,
                 sheetLayout: sheet.layout,
                 referenceApproved: true,
               }
@@ -614,18 +714,39 @@ export function BibleView({
               kind: "character-portrait",
               entityId: ch.id,
               preserveApproved: true,
+              sheetLayout: sheet.layout,
             },
           }),
         });
         const json = await res.json();
         if (res.ok && json.imageUrl) {
+          notifyServerRevision(json.storeRevision);
+          const nowIso = new Date().toISOString();
+          const imageUrl = String(json.imageUrl);
+          if (!json.persisted) {
+            void patchProjectEntity({
+              projectId: project.id,
+              kind: "character",
+              entityId: ch.id,
+              patch: {
+                ...ch,
+                portraitUrl: imageUrl,
+                portraitUpdatedAt: nowIso,
+                sheetLayout: sheet.layout,
+                referenceApproved: true,
+              },
+              upsert: true,
+              keepalive: true,
+            });
+          }
           onUpdateProject((prev) => ({
             ...prev,
             characters: prev.characters.map((c) =>
               c.id === ch.id
                 ? {
                     ...c,
-                    portraitUrl: String(json.imageUrl),
+                    portraitUrl: imageUrl,
+                    portraitUpdatedAt: nowIso,
                     sheetLayout: sheet.layout,
                     referenceApproved: true,
                   }
@@ -667,6 +788,7 @@ export function BibleView({
                     : "comfyui",
           modelOverride: project.selectedImageModel || undefined,
           prompt: sheet.prompt,
+          compactPrompt: sheet.compactPrompt,
           negativePrompt: sheet.negativePrompt,
           size: sheet.size,
           aspectRatio: sheet.aspectRatio,
@@ -683,14 +805,28 @@ export function BibleView({
         onNotify(json.error || "تعذّر توليد الصورة المرجعية للموقع — يمكنك رفعها يدويًا أو التحقق من مزود الصور.", true);
         return;
       }
+      notifyServerRevision(json.storeRevision);
+      const nowIso = new Date().toISOString();
       const newImageUrl = String(json.imageUrl);
+      if (!json.persisted) {
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "environment",
+          entityId: env.id,
+          patch: { ...env, referenceUrl: newImageUrl, referenceUpdatedAt: nowIso, referenceAngles: undefined },
+          upsert: true,
+          keepalive: true,
+        });
+      }
       const isMultiAngle = (env.sheetMode || "multi-angle-sheet") === "multi-angle-sheet";
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((x) =>
-          x.id === env.id ? { ...x, referenceUrl: newImageUrl, referenceAngles: undefined } : x,
+          x.id === env.id
+            ? { ...x, referenceUrl: newImageUrl, referenceUpdatedAt: nowIso, referenceAngles: undefined }
+            : x,
         ),
-        updatedAt: new Date().toISOString().slice(0, 10),
+        updatedAt: nowIso.slice(0, 10),
       }));
       if (isMultiAngle) {
         await handleSplitEnvAngles({ ...env, referenceUrl: newImageUrl }, true);
@@ -2325,14 +2461,16 @@ export function BibleView({
                       <input
                         type="text"
                         value={env.compassLayout}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value;
                           onUpdateProject((prev) => ({
                             ...prev,
                             environments: prev.environments.map((x) =>
-                              x.id === env.id ? { ...x, compassLayout: e.target.value } : x,
+                              x.id === env.id ? { ...x, compassLayout: val } : x,
                             ),
-                          }))
-                        }
+                          }));
+                          scheduleEnvPatch(env.id, { compassLayout: val });
+                        }}
                         className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
                       />
                     </label>
@@ -2341,14 +2479,16 @@ export function BibleView({
                       <textarea
                         rows={2}
                         value={env.landmarks}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const val = e.target.value;
                           onUpdateProject((prev) => ({
                             ...prev,
                             environments: prev.environments.map((x) =>
-                              x.id === env.id ? { ...x, landmarks: e.target.value } : x,
+                              x.id === env.id ? { ...x, landmarks: val } : x,
                             ),
-                          }))
-                        }
+                          }));
+                          scheduleEnvPatch(env.id, { landmarks: val });
+                        }}
                         className="w-full mt-0.5 px-2.5 py-1.5 font-mono-tabular bg-paper border border-line rounded text-ink"
                       />
                     </label>
@@ -2358,7 +2498,13 @@ export function BibleView({
                         <input
                           type="text"
                           value={env.spatialZones?.foreground || ""}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const nextZones = {
+                              foreground: val,
+                              midground: env.spatialZones?.midground || "",
+                              background: env.spatialZones?.background || "",
+                            };
                             onUpdateProject((prev) => ({
                               ...prev,
                               environments: prev.environments.map((x) =>
@@ -2366,15 +2512,16 @@ export function BibleView({
                                   ? {
                                       ...x,
                                       spatialZones: {
-                                        foreground: e.target.value,
+                                        foreground: val,
                                         midground: x.spatialZones?.midground || "",
                                         background: x.spatialZones?.background || "",
                                       },
                                     }
                                   : x,
                               ),
-                            }))
-                          }
+                            }));
+                            scheduleEnvPatch(env.id, { spatialZones: nextZones });
+                          }}
                           placeholder="أرضية، حافة قريبة..."
                           className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
                         />
@@ -2384,7 +2531,13 @@ export function BibleView({
                         <input
                           type="text"
                           value={env.spatialZones?.midground || ""}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const nextZones = {
+                              foreground: env.spatialZones?.foreground || "",
+                              midground: val,
+                              background: env.spatialZones?.background || "",
+                            };
                             onUpdateProject((prev) => ({
                               ...prev,
                               environments: prev.environments.map((x) =>
@@ -2393,14 +2546,15 @@ export function BibleView({
                                       ...x,
                                       spatialZones: {
                                         foreground: x.spatialZones?.foreground || "",
-                                        midground: e.target.value,
+                                        midground: val,
                                         background: x.spatialZones?.background || "",
                                       },
                                     }
                                   : x,
                               ),
-                            }))
-                          }
+                            }));
+                            scheduleEnvPatch(env.id, { spatialZones: nextZones });
+                          }}
                           placeholder="منطقة المواجهة والأعمدة..."
                           className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
                         />
@@ -2410,7 +2564,13 @@ export function BibleView({
                         <input
                           type="text"
                           value={env.spatialZones?.background || ""}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const nextZones = {
+                              foreground: env.spatialZones?.foreground || "",
+                              midground: env.spatialZones?.midground || "",
+                              background: val,
+                            };
                             onUpdateProject((prev) => ({
                               ...prev,
                               environments: prev.environments.map((x) =>
@@ -2420,13 +2580,14 @@ export function BibleView({
                                       spatialZones: {
                                         foreground: x.spatialZones?.foreground || "",
                                         midground: x.spatialZones?.midground || "",
-                                        background: e.target.value,
+                                        background: val,
                                       },
                                     }
                                   : x,
                               ),
-                            }))
-                          }
+                            }));
+                            scheduleEnvPatch(env.id, { spatialZones: nextZones });
+                          }}
                           placeholder="المخارج البعيدة، السماء..."
                           className="w-full mt-0.5 px-2.5 py-1 bg-paper border border-line rounded text-ink"
                         />

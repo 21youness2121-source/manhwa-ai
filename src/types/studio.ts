@@ -86,6 +86,7 @@ export interface CharacterEntry {
   };
   exclusions: string[];
   portraitUrl: string | null;
+  portraitUpdatedAt?: string;
   sheetLayout?: "turnaround-4" | "turnaround-3-expr" | "portrait";
   referenceApproved: boolean;
   referenceVersion: string;
@@ -145,6 +146,7 @@ export interface EnvironmentEntry {
   englishDesc?: string;
   defaultExtras?: BackgroundExtras;
   referenceUrl: string | null;
+  referenceUpdatedAt?: string;
   referenceAngles?: EnvironmentReferenceAngles;
 }
 
@@ -165,6 +167,10 @@ export interface ChapterScenePlan {
   title: string;
   locationName: string;
   timeOfDay: string;
+  clockTime?: string;
+  entryTransition?: string;
+  requiredProps?: string[];
+  causalLink?: string;
   charactersInScene: string[];
   conflict: string;
   outcomeShift: string;
@@ -189,6 +195,7 @@ export interface ChapterRevision {
   text: string;
   recapAfter: string;
   createdAt: string;
+  updatedAt?: string;
   sourceLabel: string;
   providerRunId: string | null;
   approvalStatus: ApprovalStatus;
@@ -272,6 +279,28 @@ export interface StoryArc {
   chapters?: ChapterPlanBeat[];
 }
 
+export type PanelQualityAuditCategory =
+  | "face"
+  | "outfit"
+  | "physics"
+  | "landmarks"
+  | "hands";
+
+export interface PanelQualityAuditIssue {
+  category: PanelQualityAuditCategory;
+  severity: "high" | "medium" | "low";
+  messageAr: string;
+}
+
+export interface PanelQualityAudit {
+  verdict: "pass" | "warn" | "fail";
+  score: number;
+  checkedAt: string;
+  summaryAr: string;
+  issues: PanelQualityAuditIssue[];
+  retryBoostHint?: string;
+}
+
 export interface StoryboardPanel {
   id: string;
   sceneIndex: number;
@@ -291,6 +320,7 @@ export interface StoryboardPanel {
   exclusions: string;
   englishVisualPrompt: string;
   imageUrl: string | null;
+  imageUpdatedAt?: string;
   panelFormat?: "vertical" | "tall" | "splash" | "portrait" | "square" | "wide";
   gutterAfter?: "none" | "tight" | "normal" | "dramatic";
   mangaEffect?: MangaEffectKind;
@@ -308,6 +338,8 @@ export interface StoryboardPanel {
   environmentAngle?: EnvironmentAngleChoice;
   poseDirective?: string;
   handAndPropAction?: string;
+  qualityAudit?: PanelQualityAudit;
+  retryBoostHint?: string;
   referenceModeUsed?: "multimodal-ref" | "multi-ref-edit" | "ipadapter" | "image-edit" | "prompt-fallback" | "text-only";
   referenceCountUsed?: number;
   identityLockKept?: boolean;
@@ -352,6 +384,7 @@ export interface ChapterEntry {
   title: string;
   arcName: string;
   coverImageUrl?: string | null;
+  coverUpdatedAt?: string;
   standardSize?: ChapterStandardSize;
   actionRefNote?: string;
   status: "planning" | "drafting" | "review" | "canon";
@@ -608,6 +641,7 @@ export interface StudioProject {
   language: "ar" | "en";
   format: string;
   seriesCoverUrl?: string | null;
+  seriesCoverUpdatedAt?: string;
   styleProfile: StyleProfile;
   discovery: DiscoveryAnswers;
   synopsis: Synopsis;

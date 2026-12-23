@@ -4,7 +4,7 @@ import {
   buildImagePositiveGuardrail,
   resolveGuardrails,
 } from "./contentGuardrails";
-import { buildRichEnvironmentVisualCue } from "./motionLibrary";
+import { buildRichEnvironmentVisualCue, translateArabicVisualCues } from "./motionLibrary";
 import type {
   ChapterEntry,
   CharacterEntry,
@@ -394,6 +394,7 @@ export function compileEnvironmentSheetPrompt(
   env: EnvironmentEntry,
 ): {
   prompt: string;
+  compactPrompt: string;
   negativePrompt: string;
   size: "1536x1024";
   aspectRatio: "16:9";
@@ -407,6 +408,15 @@ export function compileEnvironmentSheetPrompt(
   const fg = env.spatialZones?.foreground || "textured foreground architectural ground plane";
   const mg = env.spatialZones?.midground || env.landmarks || "central focal structures";
   const bg = env.spatialZones?.background || "deep background exits and skyline haze";
+  const rawLandmarksClean = (env.landmarks || "").trim();
+  const hasRealLandmarks = Boolean(rawLandmarksClean) && !/^(?:موقع\s+من|معالم\s)/i.test(rawLandmarksClean);
+  const fixedLandmarksRaw = hasRealLandmarks
+    ? rawLandmarksClean
+    : [env.spatialZones?.midground, env.spatialZones?.background].filter(Boolean).join(", ");
+  const fixedLandmarksEn = fixedLandmarksRaw ? translateArabicVisualCues(fixedLandmarksRaw) : "";
+  const fixedLandmarksLine = fixedLandmarksRaw
+    ? [fixedLandmarksEn, fixedLandmarksRaw].filter(Boolean).join(" | ")
+    : mg;
   const paths = env.movementPaths || "clear main entrance corridor and secondary exit path";
   const scale = env.elevationAndScale || "tiered architectural elevation and realistic ceiling scale";
   const unifiedWeather = env.weatherAndTime || "single consistent atmospheric condition";
@@ -414,22 +424,29 @@ export function compileEnvironmentSheetPrompt(
 
   const prompt = isMultiAngle
     ? [
-        `Wide 16:9 dark-fantasy anime cel-shaded architectural LOCATION TURNAROUND REFERENCE SHEET composed as 3 cleanly separated borderless views with thin pure white (#FFFFFF) spacing ONLY: LEFT 56% = primary wide establishing angle; TOP-RIGHT = 180-degree opposite reverse angle facing the entrance/exit; BOTTOM-RIGHT = dramatic spatial depth view along the main corridor or elevated axis. ZERO people, ZERO text, ZERO labels, ZERO signs, ZERO readable letters or numbers anywhere.`,
+        `Wide 16:9 dark-fantasy anime cel-shaded architectural LOCATION TURNAROUND REFERENCE SHEET composed as 3 cleanly separated rectangular views with crisp 24px pure solid white (#FFFFFF) gutters ONLY (NO overlapping art across seams): LEFT 56% = primary wide establishing angle; TOP-RIGHT = 180-degree opposite reverse angle facing the entrance/exit; BOTTOM-RIGHT = dramatic spatial depth view along the main corridor or elevated axis. ZERO people, ZERO text, ZERO labels, ZERO signs, ZERO readable letters or numbers anywhere.`,
+        `FIXED MANDATORY LANDMARKS (MUST BE CLEARLY BUILT INTO THE ARCHITECTURE ACROSS ALL 3 ANGLES): ${fixedLandmarksLine}.`,
         `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
         `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
         `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear directional axes"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors/Movement Paths: ${paths}; Scale/Elevation: ${scale}.`,
         `UNIFIED LIGHTING & WEATHER LOCK (MANDATORY): ALL THREE camera views MUST depict the EXACT SAME moment, weather (${unifiedWeather}), and lighting temperature/direction (${unifiedLighting}). NEVER show storm lightning in one angle if the other angles are calm mist or indoor shadows. Keep every wall plaque, sign, display board, and door plate completely BLANK or weathered without letters/digits.`,
-        `CONSISTENCY: Identical stone textures, fixture spacing, pillar geometry, rust patterns, and color palette across all three angles; crisp tapered ink lineart, hard-edge two-tone cel shadows, no thick black comic frame strokes.`,
+        `CONSISTENCY: Identical stone/metal textures, fixture spacing, pillar geometry, rust patterns, and fixed landmark positions across all three angles; crisp tapered ink lineart, hard-edge two-tone cel shadows, no thick black comic frame strokes.`,
         ...(guardrailPositive ? [guardrailPositive] : []),
       ].join("\n")
     : [
         `Wide 16:9 dark-fantasy anime cel-shaded architectural environment concept art (empty location, zero people, zero text, borderless full-bleed illustration).`,
+        `FIXED MANDATORY LANDMARKS (MUST BE CLEARLY VISIBLE IN PRIMARY COMPOSITION): ${fixedLandmarksLine}.`,
         `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
         `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
         `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear foreground-to-horizon axis"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors: ${paths}; Scale: ${scale}; Lighting: ${unifiedLighting}; Atmosphere: ${unifiedWeather}; Materials: ${env.materialsAndPalette || project.styleProfile.colorPaletteDesc}.`,
-        `COMPOSITION: Distinct foreground rubble/floor, midground focal architecture, deep atmospheric background exits, crisp tapered ink lineart, hard-edge two-tone shadows, completely blank weathered signage without any letters or numbers.`,
+        `COMPOSITION: Distinct foreground rubble/floor, midground focal architecture featuring all fixed landmarks, deep atmospheric background exits, crisp tapered ink lineart, hard-edge two-tone shadows, completely blank weathered signage without any letters or numbers.`,
         ...(guardrailPositive ? [guardrailPositive] : []),
       ].join("\n");
+
+  const compactLandmarkClause = (fixedLandmarksEn && /[a-zA-Z]{3,}/.test(fixedLandmarksEn) ? fixedLandmarksEn : richVisualCue).slice(0, 420);
+  const compactPrompt = isMultiAngle
+    ? `3-view architectural location reference sheet in 16:9 anime cel-shaded art separated by clean solid #FFFFFF white gutters (LEFT 56% wide establishing view, TOP-RIGHT reverse angle, BOTTOM-RIGHT corridor depth view), ZERO people, ZERO text, ZERO signs. FIXED LANDMARKS CLEAR IN ALL 3 VIEWS: ${compactLandmarkClause}. Setting: ${richVisualCue.slice(0, 260)}. Same lighting (${translateArabicVisualCues(unifiedLighting) || "consistent dramatic rim lighting"}) and weather (${translateArabicVisualCues(unifiedWeather) || "consistent atmosphere"}) in all 3 views. Style: ${project.styleProfile.lineworkAndTone.slice(0, 160)}.`
+    : `Wide 16:9 anime cel-shaded architectural environment concept art, empty location with ZERO people, ZERO text, ZERO signs, full-bleed borderless frame. FIXED LANDMARKS CLEARLY BUILT INTO SCENE: ${compactLandmarkClause}. Setting: ${richVisualCue.slice(0, 320)}. Lighting: ${translateArabicVisualCues(unifiedLighting) || "dramatic rim lighting"}. Style: ${project.styleProfile.lineworkAndTone.slice(0, 180)}.`;
 
   const negativePrompt = [
     project.styleProfile.negativeGlobal,
@@ -439,7 +456,7 @@ export function compileEnvironmentSheetPrompt(
     .filter(Boolean)
     .join(", ");
 
-  return { prompt, negativePrompt, size: "1536x1024", aspectRatio: "16:9" };
+  return { prompt, compactPrompt, negativePrompt, size: "1536x1024", aspectRatio: "16:9" };
 }
 
 export function resolveImageAdapter(

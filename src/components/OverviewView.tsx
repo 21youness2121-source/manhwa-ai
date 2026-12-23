@@ -16,6 +16,7 @@ import { compileCoverPrompt, resolveImageAdapter } from "../lib/chapterAutoBinde
 import { resolveGuardrails } from "../lib/contentGuardrails";
 import { isEligibleForRag } from "../lib/knowledgeRag";
 import { MANHWA_STYLE_PRESETS } from "../lib/promptCompiler";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 import type {
   AdvancedStyleConfig,
   ModelRun,
@@ -151,6 +152,11 @@ export function OverviewView({
           characterReferences: coverSpec.characterReferences,
           environmentReference: coverSpec.environmentReference,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "series-cover",
+            entityId: project.id,
+          },
         }),
       });
       const json = await res.json();
@@ -158,11 +164,14 @@ export function OverviewView({
         onNotify(json.error || "تعذّر توليد غلاف العمل — تحقق من مزود الصور في الإعدادات.", true);
         return;
       }
+      notifyServerRevision(json.storeRevision);
       const nextUrl = String(json.imageUrl);
+      const nowIso = new Date().toISOString();
       onUpdateProject((prev) => ({
         ...prev,
         seriesCoverUrl: nextUrl,
-        updatedAt: new Date().toISOString().slice(0, 10),
+        seriesCoverUpdatedAt: nowIso,
+        updatedAt: nowIso.slice(0, 10),
       }));
       onNotify(`تم توليد وحفظ غلاف العمل الرسمي (2:3) لمشروع «${project.title}».`);
     } catch {
@@ -176,11 +185,19 @@ export function OverviewView({
     const reader = new FileReader();
     reader.onload = () => {
       const dataUrl = String(reader.result);
+      const nowIso = new Date().toISOString();
       onUpdateProject((prev) => ({
         ...prev,
         seriesCoverUrl: dataUrl,
-        updatedAt: new Date().toISOString().slice(0, 10),
+        seriesCoverUpdatedAt: nowIso,
+        updatedAt: nowIso.slice(0, 10),
       }));
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "project-meta",
+        patch: { seriesCoverUrl: dataUrl, seriesCoverUpdatedAt: nowIso },
+        keepalive: true,
+      });
       onNotify("تم تحديث غلاف العمل الرسمي (2:3).");
     };
     reader.readAsDataURL(file);

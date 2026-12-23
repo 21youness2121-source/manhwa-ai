@@ -27,6 +27,7 @@ import {
   type RagRetrievedChunk,
   type VerbatimOverlapHit,
 } from "../lib/ragCollections";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 
 interface RagInspectorPanelProps {
   project: StudioProject;
@@ -175,10 +176,25 @@ export function RagInspectorPanel({
         setOverview(data);
         if (data.syncedWorksById && Object.keys(data.syncedWorksById).length > 0) {
           const syncedMap = data.syncedWorksById;
-          onUpdateProjectRef.current((prev) => ({
-            ...prev,
-            knowledgeLibrary: prev.knowledgeLibrary.map((w) => syncedMap[w.id] || w),
-          }));
+          onUpdateProjectRef.current((prev) => {
+            let changed = false;
+            const nextLib = prev.knowledgeLibrary.map((w) => {
+              const sw = syncedMap[w.id];
+              if (!sw) return w;
+              if (
+                sw.rightsStatus === w.rightsStatus &&
+                sw.chunksCount === w.chunksCount &&
+                sw.sha256 === w.sha256 &&
+                sw.hasFullText === w.hasFullText &&
+                sw.filePath === w.filePath
+              ) {
+                return w;
+              }
+              changed = true;
+              return sw;
+            });
+            return changed ? { ...prev, knowledgeLibrary: nextLib } : prev;
+          });
         }
       }
     } catch {
@@ -383,6 +399,7 @@ export function RagInspectorPanel({
           onNotify(json.error || "تعذّر اعتماد المادة وفهرسة مقاطعها.", true);
           return;
         }
+        notifyServerRevision(json.storeRevision);
         const approvedWork = json.work as KnowledgeWork;
         onUpdateProject((prev) => ({
           ...prev,
@@ -408,45 +425,38 @@ export function RagInspectorPanel({
     }
 
     const today = new Date().toISOString().slice(0, 10);
+    const rejectedWork: KnowledgeWork = {
+      ...work,
+      rightsStatus: "rejected",
+      permissions: {
+        storeFull: false,
+        analyze: false,
+        retrieveInGeneration: false,
+        derivatives: false,
+        republish: false,
+      },
+      reviewedAt: today,
+      reviewerName: "مراجعة يدوية للنص الكامل",
+      verificationIssues: ["مرفوض يدويًا بعد مراجعة النص"],
+    };
     const nextLibrary = latestLibraryRef.current.map((w) =>
-      w.id === work.id
-        ? {
-            ...w,
-            rightsStatus: "rejected" as const,
-            permissions: {
-              storeFull: false,
-              analyze: false,
-              retrieveInGeneration: false,
-              derivatives: false,
-              republish: false,
-            },
-            reviewedAt: today,
-            reviewerName: "مراجعة يدوية للنص الكامل",
-            verificationIssues: ["مرفوض يدويًا بعد مراجعة النص"],
-          }
-        : w,
+      w.id === work.id ? rejectedWork : w,
     );
     onUpdateProject((prev) => ({
       ...prev,
       knowledgeLibrary: prev.knowledgeLibrary.map((w) =>
-        w.id === work.id
-          ? {
-              ...w,
-              rightsStatus: "rejected",
-              permissions: {
-                storeFull: false,
-                analyze: false,
-                retrieveInGeneration: false,
-                derivatives: false,
-                republish: false,
-              },
-              reviewedAt: today,
-              reviewerName: "مراجعة يدوية للنص الكامل",
-              verificationIssues: ["مرفوض يدويًا بعد مراجعة النص"],
-            }
-          : w,
+        w.id === work.id ? rejectedWork : w,
       ),
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "knowledge-work",
+      entityId: rejectedWork.id,
+      action: "upsert",
+      upsert: true,
+      patch: rejectedWork as unknown as Record<string, unknown>,
+      keepalive: true,
+    });
     setReviewModal(null);
     onNotify(`تم رفض «${work.title}» وحجبه من الاسترجاع.`);
     void fetchOverview(nextLibrary);
@@ -467,6 +477,14 @@ export function RagInspectorPanel({
       ...prev,
       knowledgeLibrary: prev.knowledgeLibrary.filter((w) => w.id !== work.id),
     }));
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "knowledge-work",
+      entityId: work.id,
+      action: "delete",
+      patch: {},
+      keepalive: true,
+    });
     onNotify(`تم حذف «${work.title}» ومقاطعه المفهرسة نهائيًا.`);
     void fetchOverview(nextLibrary);
   };
@@ -534,6 +552,15 @@ export function RagInspectorPanel({
         ...prev,
         knowledgeLibrary: [newWork, ...prev.knowledgeLibrary],
       }));
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "knowledge-work",
+        entityId: newWork.id,
+        action: "upsert",
+        upsert: true,
+        patch: newWork as unknown as Record<string, unknown>,
+        keepalive: true,
+      });
       onNotify(
         json.ocrNeedsReview
           ? `تنبيه: «${file.name}» يبدو كتابًا مصوّرًا (${json.wordsPerPage} كلمة/صفحة) — تم حجبه للمراجعة اليدوية لـOCR.`

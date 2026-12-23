@@ -23,6 +23,7 @@ import {
 import { buildManhwaCraftRagPack } from "../lib/manhwaCraftRag";
 import { buildMegaLegalCorpus, RAG_DOMAIN_META } from "../lib/megaLegalCorpus";
 import { resolveWorkCollection } from "../lib/ragCollections";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 import type {
   DependencyLicenseEntry,
   KnowledgeWork,
@@ -690,6 +691,7 @@ export function KnowledgeEconomicsView({
               onNotify(json.error || "تعذّر اعتماد المادة وفهرسة مقاطعها.", true);
               return;
             }
+            notifyServerRevision(json.storeRevision);
             const approvedWork = json.work as KnowledgeWork;
             onUpdateProject((prev) => ({
               ...prev,
@@ -708,6 +710,43 @@ export function KnowledgeEconomicsView({
         }
       }
     }
+    const today = new Date().toISOString().slice(0, 10);
+    const updatedPermissions =
+      status === "approved"
+        ? {
+            storeFull: true,
+            analyze: true,
+            retrieveInGeneration: true,
+            derivatives: false,
+            republish: false,
+          }
+        : {
+            storeFull: false,
+            analyze: false,
+            retrieveInGeneration: false,
+            derivatives: false,
+            republish: false,
+          };
+    const targetWork = project.knowledgeLibrary.find((k) => k.id === id);
+    if (targetWork) {
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "knowledge-work",
+        entityId: id,
+        action: "upsert",
+        upsert: true,
+        patch: {
+          ...targetWork,
+          rightsStatus: status,
+          reviewedAt: today,
+          reviewerName: "مراجعة المالك",
+          revokedAt: status === "revoked" ? today : null,
+          excerptOrNotes: status === "revoked" ? "" : targetWork.excerptOrNotes,
+          permissions: updatedPermissions,
+        },
+        keepalive: true,
+      });
+    }
     onUpdateProject((prev) => ({
       ...prev,
       knowledgeLibrary: prev.knowledgeLibrary.map((k) =>
@@ -715,26 +754,11 @@ export function KnowledgeEconomicsView({
           ? {
               ...k,
               rightsStatus: status,
-              reviewedAt: new Date().toISOString().slice(0, 10),
+              reviewedAt: today,
               reviewerName: "مراجعة المالك",
-              revokedAt: status === "revoked" ? new Date().toISOString().slice(0, 10) : null,
+              revokedAt: status === "revoked" ? today : null,
               excerptOrNotes: status === "revoked" ? "" : k.excerptOrNotes,
-              permissions:
-                status === "approved"
-                  ? {
-                      storeFull: true,
-                      analyze: true,
-                      retrieveInGeneration: true,
-                      derivatives: false,
-                      republish: false,
-                    }
-                  : {
-                      storeFull: false,
-                      analyze: false,
-                      retrieveInGeneration: false,
-                      derivatives: false,
-                      republish: false,
-                    },
+              permissions: updatedPermissions,
             }
           : k,
       ),

@@ -1,12 +1,13 @@
 {
-  "resetDate": "2026-12-22",
+  "resetDate": "2026-12-23",
   "providers": {
     "gemini-server": {
-      "usedToday": 12,
+      "usedToday": 1,
       "dailyLimit": 250,
-      "lastUsedAt": "2026-12-22T22:53:35.398Z",
+      "customLimitSet": false,
+      "lastUsedAt": "2026-12-23T14:25:56.708Z",
       "lastError": null,
-      "failoverOutCount": 0,
+      "failoverOutCount": 1,
       "model": "gemini-3.5-flash-lite",
       "source": "estimated",
       "liveLimitRequests": null,
@@ -20,6 +21,7 @@
     "groq-free": {
       "usedToday": 0,
       "dailyLimit": 100,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -36,6 +38,7 @@
     "openrouter-free": {
       "usedToday": 0,
       "dailyLimit": 50,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -50,9 +53,10 @@
       "cooldownUntil": null
     },
     "cloudflare-text": {
-      "usedToday": 0,
+      "usedToday": 6,
       "dailyLimit": 120,
-      "lastUsedAt": null,
+      "customLimitSet": false,
+      "lastUsedAt": "2026-12-23T14:24:23.815Z",
       "lastError": null,
       "failoverOutCount": 0,
       "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
@@ -68,6 +72,7 @@
     "openai-compatible": {
       "usedToday": 0,
       "dailyLimit": 200,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -84,6 +89,7 @@
     "anthropic": {
       "usedToday": 0,
       "dailyLimit": 100,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -100,6 +106,7 @@
     "ollama-local": {
       "usedToday": 0,
       "dailyLimit": 999,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -116,6 +123,7 @@
     "gemini-image": {
       "usedToday": 0,
       "dailyLimit": 40,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -130,9 +138,10 @@
       "cooldownUntil": null
     },
     "cloudflare-ai": {
-      "usedToday": 0,
+      "usedToday": 5,
       "dailyLimit": 80,
-      "lastUsedAt": null,
+      "customLimitSet": false,
+      "lastUsedAt": "2026-12-23T14:25:35.753Z",
       "lastError": null,
       "failoverOutCount": 0,
       "model": "@cf/black-forest-labs/flux-2-klein-4b",
@@ -148,6 +157,7 @@
     "pollinations-free": {
       "usedToday": 0,
       "dailyLimit": 60,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -164,6 +174,7 @@
     "comfyui": {
       "usedToday": 0,
       "dailyLimit": 200,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -180,6 +191,7 @@
     "custom-image": {
       "usedToday": 0,
       "dailyLimit": 100,
+      "customLimitSet": false,
       "lastUsedAt": null,
       "lastError": null,
       "failoverOutCount": 0,
@@ -194,5 +206,66 @@
       "cooldownUntil": null
     }
   },
-  "failoverEvents": []
+  "failoverEvents": [
+    {
+      "id": "fo-1798035863816-sd5n",
+      "timestamp": "2026-12-23T14:24:23.816Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "اكتملت الحصة اليومية المحلية للمزود الأساسي",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    },
+    {
+      "id": "fo-1798035814436-yxh4",
+      "timestamp": "2026-12-23T14:23:34.436Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "اكتملت الحصة اليومية المحلية للمزود الأساسي",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    },
+    {
+      "id": "fo-1798035788402-eebx",
+      "timestamp": "2026-12-23T14:23:08.402Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "اكتملت الحصة اليومية المحلية للمزود الأساسي",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    },
+    {
+      "id": "fo-1798035776768-f97v",
+      "timestamp": "2026-12-23T14:22:56.768Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "اكتملت الحصة اليومية المحلية للمزود الأساسي",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    },
+    {
+      "id": "fo-1798035758803-r8kv",
+      "timestamp": "2026-12-23T14:22:38.803Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "اكتملت الحصة اليومية المحلية للمزود الأساسي",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    },
+    {
+      "id": "fo-1798035735595-vdxm",
+      "timestamp": "2026-12-23T14:22:15.595Z",
+      "kind": "text",
+      "fromProvider": "gemini-server",
+      "toProvider": "cloudflare-text",
+      "reason": "تجاوز حد الطلبات أو نفاد الحصة (429 Rate limit exceeded for model gemini-helium (limit: 20 r)",
+      "identityLockKept": true,
+      "identitySummary": "نفس سياق المشروع والموسوعة وضوابط الأسلوب"
+    }
+  ]
 }

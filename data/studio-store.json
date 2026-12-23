@@ -1,5 +1,6 @@
 {
-  "updatedAt": "2026-12-23T13:00:35.115Z",
+  "updatedAt": "2026-12-23T14:25:56.316Z",
+  "revision": 13,
   "projects": [
     {
       "id": "proj-ash-observatory",
@@ -16352,7 +16353,7 @@
             "inconsistent eyes",
             "3d plastic shading"
           ],
-          "portraitUrl": "/api/media/422201743402dacf27f4702c.jpg",
+          "portraitUrl": "/api/media/5d5e7a8889680b781bcf96d2.jpg",
           "referenceApproved": true,
           "referenceVersion": "ref-v1.0",
           "knowledgeMatrix": [
@@ -16396,7 +16397,7 @@
             "inconsistent eyes",
             "3d plastic shading"
           ],
-          "portraitUrl": "/api/media/411f17caf2b00d2006611c2d.jpg",
+          "portraitUrl": "/api/media/0a43f21566e5fbbfb457bf50.jpg",
           "referenceApproved": true,
           "referenceVersion": "ref-v1.0",
           "knowledgeMatrix": [
@@ -16440,7 +16441,7 @@
             "inconsistent eyes",
             "3d plastic shading"
           ],
-          "portraitUrl": "/api/media/1587b21f4f768c314a68159e.jpg",
+          "portraitUrl": "/api/media/ae3904eb5b5a29b5c0fb82ca.jpg",
           "referenceApproved": true,
           "referenceVersion": "ref-v1.0",
           "knowledgeMatrix": [
@@ -16484,7 +16485,7 @@
             "inconsistent eyes",
             "3d plastic shading"
           ],
-          "portraitUrl": "/api/media/0040c14549f3d0a10190b428.jpg",
+          "portraitUrl": "/api/media/77117fb58dfe5a2b0f54d659.jpg",
           "referenceApproved": true,
           "referenceVersion": "ref-v1.0",
           "knowledgeMatrix": [
@@ -16740,6 +16741,104 @@
           "backDesc": "Compact warm camel ochre bomber jacket rear with gathered ribbed hem and articulated shoulder seams, utility cargo legs",
           "materialsAndColors": "قماش قنب معالج جملي دافئ مع أردوازي، ياقة محبوكة، وبنطال عملي متعدد الجيوب",
           "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-kkwi",
+          "characterId": "char-1797970373780-fho0",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "three-piece-suit",
+          "primaryColorHex": "#8A4632",
+          "frontDesc": "Crisp rust terracotta three-piece tailored suit with fitted waistcoat, structured lapels, crisp pale collar shirt, silk tie and matte iron buckles, dress shoes",
+          "backDesc": "Sharp tailored rust terracotta suit jacket rear with twin side vents and tapered trousers, clean shoulder seams with matte iron buckles",
+          "materialsAndColors": "قماش صوفي مفصّل قرميدي محروق مع كحلي، قميص قطني ناعم، وحزام جلدي",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-vz43",
+          "characterId": "char-1797970373782-9qhf",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "tweed-jacket",
+          "primaryColorHex": "#24473A",
+          "frontDesc": "Textured forest pine tweed blazer with suede elbow patches, buttoned waistcoat over pale shirt, rolled cuff detail, relaxed chinos and muted ivory collar",
+          "backDesc": "Structured forest pine tweed jacket back showing woven herringbone grain and central pleat, simple trouser silhouette",
+          "materialsAndColors": "صوف تويد محبوك أخضر صنوبري مع عاجي، رقع مرفق جلدية، وقميص كتان",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-14lp",
+          "characterId": "char-1797970373782-1tzf",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "trench-coat",
+          "primaryColorHex": "#B9B2A3",
+          "frontDesc": "Tailored double-breasted ash cream wool trench coat with storm flap and graphite seams, worn over a high-neck dark knit shirt, straight trousers, lace-up leather boots",
+          "backDesc": "Long ash cream trench coat rear with inverted center vent, belted waist tab with graphite seams, structured shoulder yoke",
+          "materialsAndColors": "صوف سميك كريمي رمادي مع جرافيت، أزرار مطفأة، وحذاء جلدي عملي",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-ogit",
+          "characterId": "char-1797970373782-40hh",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "blazer-coat",
+          "primaryColorHex": "#4E3A54",
+          "frontDesc": "Modest longline slate plum structured blazer coat worn open over a high-neck blouse and aged bronze accents, belted high-waist wide trousers, practical low-heel ankle boots",
+          "backDesc": "Streamlined long slate plum tailored blazer back falling to mid-thigh with center vent and subtle waist darting, aged bronze accents",
+          "materialsAndColors": "كريب صوفي متماسك برقوقي رمادي مع ذهبي مطفأ، بلوزة قطنية ساترة، وحقيبة كتف جلدية",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-yrll",
+          "characterId": "char-1797970373782-0vlm",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "work-shirt",
+          "primaryColorHex": "#456380",
+          "frontDesc": "Sturdy steel blue heavy-cotton button work shirt with chest utility pockets, rolled sleeves over ribbed undershirt, reinforced canvas trousers, heavy work boots and off-white ribbed knit",
+          "backDesc": "Simple practical steel blue work shirt back with shoulder gusset pleats and utility loop, rugged canvas trouser seat",
+          "materialsAndColors": "قطن متين أزرق فولاذي مع أبيض مائل للرمادي، جيوب أدوات، وأحذية عمل سميكة",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-ahhm",
+          "characterId": "char-1797970373783-ueb7",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "long-cardigan",
+          "primaryColorHex": "#24473A",
+          "frontDesc": "Modest knee-length forest pine knitted trench cardigan layered over a crisp tucked high-collar shirt and muted ivory collar, pleated midi skirt or relaxed wide-leg trousers, flat oxford shoes",
+          "backDesc": "Softly draped forest pine knit cardigan rear with ribbed cuffs, waist sash tie, and flowing modest lower silhouette",
+          "materialsAndColors": "صوف ناعم محبوك أخضر صنوبري مع عاجي، قميص قطني فاتح، وأزرار خشبية مطفأة",
+          "conditionState": "سليم وجاهز للمشهد"
+        },
+        {
+          "id": "out-1798035469992-77bh",
+          "characterId": "char-1797970373783-pjkn",
+          "label": "الزي الافتتاحي — الفصل 1",
+          "versionTag": "out-v1.0",
+          "validFromChapter": 1,
+          "validToChapter": null,
+          "garmentCategory": "bomber-jacket",
+          "primaryColorHex": "#9E7038",
+          "frontDesc": "Cropped warm camel ochre canvas field bomber jacket with stand-up ribbed collar and slate wool trim, layered over grey crewneck tee, tactical cargo pants, sturdy high-top boots",
+          "backDesc": "Compact warm camel ochre bomber jacket rear with gathered ribbed hem and articulated shoulder seams, utility cargo legs",
+          "materialsAndColors": "قماش قنب معالج جملي دافئ مع أردوازي، ياقة محبوكة، وبنطال عملي متعدد الجيوب",
+          "conditionState": "سليم وجاهز للمشهد"
         }
       ],
       "environments": [
@@ -16747,122 +16846,231 @@
           "id": "env-1797970373784-z7y7",
           "name": "محطة قطار مهجورة ومغلقة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: مدخل التذاكر والبوابة الحديدية | الوسط: الرصيف ومسار السكة المحوري | الشمال: نفق السكة المظلم | الشرق/الغرب: أعمدة فولاذية ومقاعد متقابلة",
           "landmarks": "موقع من من الفكرة المحورية",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "بلاط رصيف مشروخ بحافة تحذير متآكلة ومسامير سكة صدئة في أسفل الكادر",
+            "midground": "أعمدة حديدية مبرشمة، لوحة مواعيد معلّقة، وممر ضيق يمتد بمحاذاة الرصيف",
+            "background": "قوس نفق خرساني غائر في الضباب وسقف زجاجي مكسور ينفذ منه ضوء مائل"
+          },
+          "movementPaths": "محور حركة طولي على امتداد الرصيف (شمال-جنوب) مع مخرج طوارئ شرقي وممرين متقاطعين تحت القوس",
+          "elevationAndScale": "سقف مقبب بارتفاع 9 أمتار مع انخفاض حوض السكة 1.4 متر تحت حافة الرصيف",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Abandoned railway station concourse, cracked stone platform edge foreground, riveted iron pillars and hanging departure board midground, rusted sunken tracks leading into misty arched tunnel background, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-0sam",
           "name": "البوابة الرابعة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: مدخل التذاكر والبوابة الحديدية | الوسط: الرصيف ومسار السكة المحوري | الشمال: نفق السكة المظلم | الشرق/الغرب: أعمدة فولاذية ومقاعد متقابلة",
           "landmarks": "موقع من من المرحلة 3 — سباق الجداول الزمنية وفخ الرصيف الرابع (الفصلان 4-5)",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "بلاط رصيف مشروخ بحافة تحذير متآكلة ومسامير سكة صدئة في أسفل الكادر",
+            "midground": "أعمدة حديدية مبرشمة، لوحة مواعيد معلّقة، وممر ضيق يمتد بمحاذاة الرصيف",
+            "background": "قوس نفق خرساني غائر في الضباب وسقف زجاجي مكسور ينفذ منه ضوء مائل"
+          },
+          "movementPaths": "محور حركة طولي على امتداد الرصيف (شمال-جنوب) مع مخرج طوارئ شرقي وممرين متقاطعين تحت القوس",
+          "elevationAndScale": "سقف مقبب بارتفاع 9 أمتار مع انخفاض حوض السكة 1.4 متر تحت حافة الرصيف",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Abandoned railway station concourse, cracked stone platform edge foreground, riveted iron pillars and hanging departure board midground, rusted sunken tracks leading into misty arched tunnel background, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-g58m",
           "name": "أرشيف هيئة التراث",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: البوابة الخشبية الثقيلة ومكتب الأمين | الوسط: ممرات الخزائن الطولية والمصباح المعلق | الشمال: خزنة المخطوطات السرية | الشرق/الغرب: سلالم منزلقة وشرفة علوية",
           "landmarks": "موقع من من المرحلة 6 — الاختراق والعدو المهذب (الفصلان 9-10)",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "مكتب خشبي داكن متراكم عليه لفائف وخاتم حبر مع أرضية باركيه قديمة",
+            "midground": "صفوف متوازية من رفوف الأرشيف الشاهقة تصنع ممرًا منظوريًا ضيقًا في الوسط",
+            "background": "رواق علوي بدرابزين حديدي ونافذة زجاجية غائرة خلف بوابة الخزنة"
+          },
+          "movementPaths": "ممر مركزي مستقيم بين الأرفف مع ممرات عرضية ضيقة وسلم معدني يصعد للشرفة الشرقية",
+          "elevationAndScale": "قاعة مزدوجة الارتفاع (7 أمتار) ذات طابق ميزانين محيطي وأرفف ممتدة حتى السقف",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Towering dark-wood archive hall, ledger desk and stacked scrolls foreground, narrow corridor of floor-to-ceiling bookshelves midground, iron mezzanine balcony and arched vault background, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-tuwc",
           "name": "مستودع المقطورة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: المدخل الرئيسي لـ«مستودع المقطورة» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية",
           "landmarks": "موقع من من تحول المرحلة 6 — الاختراق والعدو المهذب (الفصلان 9-10)",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "تفاصيل أرضية وملمس مقدمة «مستودع المقطورة» القريبة من الكاميرا",
+            "midground": "الكتلة المعمارية الوسطى ونقطة المواجهة داخل «مستودع المقطورة»",
+            "background": "المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«مستودع المقطورة»"
+          },
+          "movementPaths": "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+          "elevationAndScale": "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Architectural manhwa setting for مستودع المقطورة, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-4qek",
           "name": "محطة الميناء القديم المهجورة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: مدخل التذاكر والبوابة الحديدية | الوسط: الرصيف ومسار السكة المحوري | الشمال: نفق السكة المظلم | الشرق/الغرب: أعمدة فولاذية ومقاعد متقابلة",
           "landmarks": "موقع من من خطة الفصل 1",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "englishDesc": "Abandoned closed train station platform 4 at midnight, rusted railway tracks, shattered arched glass dome ceiling, giant suspended central station clock, locked weathered glass ticket booth, cracked concrete tiles with a subtle metallic notch, dramatic atmospheric steam bursts and drifting dust, cold blue moonlight with sharp rim lighting, Korean anime dark-mystery webtoon background art, zero crowds",
-          "referenceUrl": null
+          "englishDesc": "Abandoned closed train station platform 4 at midnight, rusted railway tracks, shattered arched glass dome ceiling, giant suspended central station clock, locked weathered glass ticket booth, cracked concrete tiles with a subtle metallic notch, dramatic atmospheric steam bursts and drifting dust, cold blue moonlight with sharp rim lighting, Korean anime dark-mystery webtoon background art, zero crowds, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters",
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "بلاط رصيف مشروخ بحافة تحذير متآكلة ومسامير سكة صدئة في أسفل الكادر",
+            "midground": "أعمدة حديدية مبرشمة، لوحة مواعيد معلّقة، وممر ضيق يمتد بمحاذاة الرصيف",
+            "background": "قوس نفق خرساني غائر في الضباب وسقف زجاجي مكسور ينفذ منه ضوء مائل"
+          },
+          "movementPaths": "محور حركة طولي على امتداد الرصيف (شمال-جنوب) مع مخرج طوارئ شرقي وممرين متقاطعين تحت القوس",
+          "elevationAndScale": "سقف مقبب بارتفاع 9 أمتار مع انخفاض حوض السكة 1.4 متر تحت حافة الرصيف",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none"
         },
         {
           "id": "env-1797970373784-nycz",
           "name": "حجرة متواضعة قرب المرآب",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: المدخل الرئيسي لـ«حجرة متواضعة قرب المرآب» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية",
           "landmarks": "موقع من من خطة الفصل 3",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "تفاصيل أرضية وملمس مقدمة «حجرة متواضعة قرب المرآب» القريبة من الكاميرا",
+            "midground": "الكتلة المعمارية الوسطى ونقطة المواجهة داخل «حجرة متواضعة قرب المرآب»",
+            "background": "المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«حجرة متواضعة قرب المرآب»"
+          },
+          "movementPaths": "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+          "elevationAndScale": "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+          "sheetMode": "single-establishing",
+          "sheetModeReason": "مقترح تلقائيًا: لقطة تأسيسية مفردة لمساحة محدودة أو ذات زاوية تركيز واحدة",
+          "defaultExtras": "none",
+          "englishDesc": "Architectural manhwa setting for حجرة متواضعة قرب المرآب, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-j7mx",
           "name": "مستودع الملفات الرطب",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: المدخل الرئيسي لـ«مستودع الملفات الرطب» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية",
           "landmarks": "موقع من من خطة الفصل 7",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "تفاصيل أرضية وملمس مقدمة «مستودع الملفات الرطب» القريبة من الكاميرا",
+            "midground": "الكتلة المعمارية الوسطى ونقطة المواجهة داخل «مستودع الملفات الرطب»",
+            "background": "المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«مستودع الملفات الرطب»"
+          },
+          "movementPaths": "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+          "elevationAndScale": "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Architectural manhwa setting for مستودع الملفات الرطب, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-2phe",
           "name": "حجرة انتظار محروسة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: المدخل الرئيسي لـ«حجرة انتظار محروسة» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية",
           "landmarks": "موقع من من خطة الفصل 9",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "تفاصيل أرضية وملمس مقدمة «حجرة انتظار محروسة» القريبة من الكاميرا",
+            "midground": "الكتلة المعمارية الوسطى ونقطة المواجهة داخل «حجرة انتظار محروسة»",
+            "background": "المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«حجرة انتظار محروسة»"
+          },
+          "movementPaths": "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+          "elevationAndScale": "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+          "sheetMode": "single-establishing",
+          "sheetModeReason": "مقترح تلقائيًا: لقطة تأسيسية مفردة لمساحة محدودة أو ذات زاوية تركيز واحدة",
+          "defaultExtras": "none",
+          "englishDesc": "Architectural manhwa setting for حجرة انتظار محروسة, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-mlc9",
           "name": "مكتب هيئة التراث",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: المدخل الرئيسي لـ«مكتب هيئة التراث» | الوسط: ساحة التمركز المركزية | الشمال: الممر الداخلي العميق | الشرق/الغرب: جدران ونوافذ أو أعمدة جانبية",
           "landmarks": "موقع من من خطة الفصل 9",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "تفاصيل أرضية وملمس مقدمة «مكتب هيئة التراث» القريبة من الكاميرا",
+            "midground": "الكتلة المعمارية الوسطى ونقطة المواجهة داخل «مكتب هيئة التراث»",
+            "background": "المخارج الخلفية وعمق الأفق أو الجدار البعيد لـ«مكتب هيئة التراث»"
+          },
+          "movementPaths": "مدخل رئيسي أمامي، مسار عبور مركزي واضح، ومخرج خلفي/جانبي للمناورة والانسحاب",
+          "elevationAndScale": "تدرج معماري واضح بين مستوى الأرضية والكتل الجانبية والسقف/السماء",
+          "sheetMode": "single-establishing",
+          "sheetModeReason": "مقترح تلقائيًا: لقطة تأسيسية مفردة (16:9) للحفاظ على نقاء المرجع وسهولة التوليد",
+          "defaultExtras": "none",
+          "englishDesc": "Architectural manhwa setting for مكتب هيئة التراث, detailed foreground ground plane, distinct midground focal architecture, layered background exits and atmospheric depth, zero people, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970373784-jdyt",
           "name": "قاعة الأرشيف الأنيقة",
           "versionTag": "env-v1.0",
-          "compassLayout": "مدخل رئيسي أمامي وعمق معماري متدرج",
+          "compassLayout": "الجنوب: البوابة الخشبية الثقيلة ومكتب الأمين | الوسط: ممرات الخزائن الطولية والمصباح المعلق | الشمال: خزنة المخطوطات السرية | الشرق/الغرب: سلالم منزلقة وشرفة علوية",
           "landmarks": "موقع من من خطة الفصل 10",
           "lightingDefault": "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-          "weatherAndTime": "وفق توقيت المشهد",
+          "weatherAndTime": "ليل بارد وضباب خفيف ثابت في جميع الزوايا",
           "materialsAndPalette": "Midnight indigo trench coats, dark obsidian ruins, olive-slate tactical gear, blazing amber-gold lightning and soul-lantern rim highlights",
           "stateChanges": "رُصد في الفصل 1",
-          "referenceUrl": null
+          "referenceUrl": null,
+          "spatialZones": {
+            "foreground": "مكتب خشبي داكن متراكم عليه لفائف وخاتم حبر مع أرضية باركيه قديمة",
+            "midground": "صفوف متوازية من رفوف الأرشيف الشاهقة تصنع ممرًا منظوريًا ضيقًا في الوسط",
+            "background": "رواق علوي بدرابزين حديدي ونافذة زجاجية غائرة خلف بوابة الخزنة"
+          },
+          "movementPaths": "ممر مركزي مستقيم بين الأرفف مع ممرات عرضية ضيقة وسلم معدني يصعد للشرفة الشرقية",
+          "elevationAndScale": "قاعة مزدوجة الارتفاع (7 أمتار) ذات طابق ميزانين محيطي وأرفف ممتدة حتى السقف",
+          "sheetMode": "multi-angle-sheet",
+          "sheetModeReason": "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+          "defaultExtras": "none",
+          "englishDesc": "Towering dark-wood archive hall, ledger desk and stacked scrolls foreground, narrow corridor of floor-to-ceiling bookshelves midground, iron mezzanine balcony and arched vault background, single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable or letters"
         },
         {
           "id": "env-1797970416409-gwre",
@@ -16992,9 +17200,9 @@
       ],
       "activeModelProfileId": "prof-gemini-studio",
       "selectedTextProviderId": "gemini-server",
-      "selectedTextModel": "gemini-helium",
-      "selectedImageProviderId": "gemini-image",
-      "selectedImageModel": "gemini-3.1-flash-lite-image",
+      "selectedTextModel": "gemini-4-hydrogen",
+      "selectedImageProviderId": "cloudflare-ai",
+      "selectedImageModel": "@cf/black-forest-labs/flux-2-klein-4b",
       "modelProfiles": [
         {
           "id": "prof-gemini-studio",
@@ -17018,6 +17226,66 @@
         }
       ],
       "modelRuns": [
+        {
+          "id": "run-bible-1798035848708",
+          "stage": "مزامنة الموسوعة تلقائيًا",
+          "chapterLabel": "تحقيق الساعة الصفرية",
+          "provider": "cloudflare-text",
+          "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "promptVersion": "bible-extract-v2.0",
+          "snapshotId": null,
+          "branchLabel": "bible-sync",
+          "status": "completed",
+          "durationMs": 3087,
+          "costDisplay": "غير متاحة من المزود",
+          "createdAt": "٢٣‏/١٢‏/٢٠٢٦، ٥:٢٤:١٢ م",
+          "note": "أُضيف: 0 شخصيات، 0 أزياء، 0 مواقع، 0 قواعد كاميرا، 0 حقائق."
+        },
+        {
+          "id": "run-bible-1798035772996",
+          "stage": "مزامنة الموسوعة تلقائيًا",
+          "chapterLabel": "تحقيق الساعة الصفرية",
+          "provider": "cloudflare-text",
+          "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "promptVersion": "bible-extract-v2.0",
+          "snapshotId": null,
+          "branchLabel": "bible-sync",
+          "status": "completed",
+          "durationMs": 3930,
+          "costDisplay": "غير متاحة من المزود",
+          "createdAt": "٢٣‏/١٢‏/٢٠٢٦، ٥:٢٢:٥٧ م",
+          "note": "أُضيف: 0 شخصيات، 0 أزياء، 0 مواقع، 0 قواعد كاميرا، 0 حقائق."
+        },
+        {
+          "id": "run-bible-1798035761604",
+          "stage": "مزامنة الموسوعة تلقائيًا",
+          "chapterLabel": "تحقيق الساعة الصفرية",
+          "provider": "cloudflare-text",
+          "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "promptVersion": "bible-extract-v2.0",
+          "snapshotId": null,
+          "branchLabel": "bible-sync",
+          "status": "completed",
+          "durationMs": 3660,
+          "costDisplay": "غير متاحة من المزود",
+          "createdAt": "٢٣‏/١٢‏/٢٠٢٦، ٥:٢٢:٤٥ م",
+          "note": "أُضيف: 0 شخصيات، 0 أزياء، 0 مواقع، 0 قواعد كاميرا، 0 حقائق."
+        },
+        {
+          "id": "run-bible-1798035433388",
+          "stage": "مزامنة الموسوعة تلقائيًا",
+          "chapterLabel": "تحقيق الساعة الصفرية",
+          "provider": "cloudflare-text",
+          "model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "promptVersion": "bible-extract-v2.0",
+          "snapshotId": null,
+          "branchLabel": "bible-sync",
+          "status": "completed",
+          "durationMs": 3230,
+          "costDisplay": "غير متاحة من المزود",
+          "createdAt": "٢٣‏/١٢‏/٢٠٢٦، ٥:١٧:٥٠ م",
+          "note": "أُضيف: 0 شخصيات، 7 أزياء، 0 مواقع، 0 قواعد كاميرا، 0 حقائق."
+        },
         {
           "id": "run-bible-1797970373741",
           "stage": "مزامنة الموسوعة تلقائيًا",
@@ -17051,6 +17319,81 @@
       ],
       "knowledgeLibrary": [
         {
+          "id": "kw-fusion-1798035286398-87",
+          "title": "مسرح الظلال الكاذبة — استخدام الضوء كأداة خداع وحرب نفسية",
+          "creator": "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
+          "yearAndOrigin": "قسم هجين داخلي (إضاءة × قوالب صفحات)",
+          "publicationYear": "2026-12-23",
+          "language": "ar",
+          "sourceUrl": "",
+          "licenseName": "محتوى داخلي مبتكر — مختبر الدمج (سِفر)",
+          "licenseUrl": "",
+          "assetType": "fusion",
+          "domain": "fusion",
+          "collection": "color_light",
+          "originType": "internal_authored",
+          "sourceKind": "fusion",
+          "tags": [
+            "fusion",
+            "هجين",
+            "قسم جديد",
+            "محتوى داخلي",
+            "lighting",
+            "page_templates",
+            "إضاءة",
+            "قوالب صفحات"
+          ],
+          "autoDiscovered": false,
+          "rightsStatus": "approved",
+          "permissions": {
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
+            "derivatives": true,
+            "republish": false
+          },
+          "attributionNotice": "قسم هجين داخلي من مختبر الدمج (مستلهم بنيويًا من: Composition (Notan, Line & Color Structure) — Arthur W. Dow + The Theory and Practice of Perspective — G. A. Storey). يخضع للبصمة والمراجعة والتقييم قبل الاعتماد.",
+          "sha256": "d44cc77af198fae0a7329e6b6308863e7f7f93fbc29742481b7c6ff0de1916d8",
+          "hasFullText": true,
+          "usPublicDomainStatus": "n_a",
+          "jordanPublicDomainStatus": "n_a",
+          "verificationStatus": "verified",
+          "verificationIssues": [],
+          "imageDataUrl": null,
+          "excerptOrNotes": "【قانون القسم الهجين】 كل مصدر ضوء في المشهد يُستعمل كشاهد غير موثوق: ظل متأخر عن صاحبه، انعكاس عدسة يكشف فخًا خارج الكادر، أو شمعة تُطفأ لحظة واحدة لتبديل الحقائق وإرباك الخصم نفسيًا قبل الصدام. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 كياروسكورو قرمزي × رمادي ضبابي بارد\n【خطاف فصل جاهز】 الابتسامة على وجهه كانت واضحة في ضوء الفانوس... لكن الظلّ خلفه على الحائط كان يرفع خنجرًا بالفعل.\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «إضاءة × قوالب صفحات» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
+          "fusionMeta": {
+            "sourceWorkIds": [
+              "pg-45410-dow-composition",
+              "pg-20165-storey-perspective"
+            ],
+            "sourceTitles": [
+              "Composition (Notan, Line & Color Structure) — Arthur W. Dow",
+              "The Theory and Practice of Perspective — G. A. Storey"
+            ],
+            "domainLabels": [
+              "إضاءة",
+              "قوالب صفحات"
+            ],
+            "novelRule": "كل مصدر ضوء في المشهد يُستعمل كشاهد غير موثوق: ظل متأخر عن صاحبه، انعكاس عدسة يكشف فخًا خارج الكادر، أو شمعة تُطفأ لحظة واحدة لتبديل الحقائق وإرباك الخصم نفسيًا قبل الصدام. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.",
+            "lightingRule": "إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.",
+            "chapterHook": "الابتسامة على وجهه كانت واضحة في ضوء الفانوس... لكن الظلّ خلفه على الحائط كان يرفع خنجرًا بالفعل.",
+            "visualSequence": [
+              "النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة.",
+              "النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «إضاءة × قوالب صفحات» على يد الشخصية أو الأداة أو الدليل المادي.",
+              "النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية."
+            ],
+            "paletteMood": "كياروسكورو قرمزي × رمادي ضبابي بارد"
+          },
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
+          "revokedAt": null,
+          "filePath": "data/rag-corpus/files/color_light/kw-fusion-1798035286398-87-d44cc77af198.txt",
+          "byteSize": 2149,
+          "chunksCount": 1,
+          "indexedModel": "bm25-lexical",
+          "indexedAt": "2026-12-23T14:15:02.862Z"
+        },
+        {
           "id": "kw-fusion-1798026916348-161",
           "title": "رقصة الوهم الحركي — إيقاع المطاردة الذي يخفي الهدف الحقيقي",
           "creator": "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
@@ -17076,11 +17419,11 @@
             "حركة"
           ],
           "autoDiscovered": false,
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17090,9 +17433,7 @@
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
-          ],
+          "verificationIssues": [],
           "imageDataUrl": null,
           "excerptOrNotes": "【قانون القسم الهجين】 المطاردة الصاخبة عبر الأسطح والممرات ليست إلا تمويهًا بصريًا؛ الزخم الكامل للّقطات السريعة يصرف انتباه الخصم والقارئ عن التسليم الصغير أو الرسالة التي مرّت في الخلفية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 رمادي فحمي × كهرماني/ناري حاد مع ظلال باردة\n【خطاف فصل جاهز】 طار ثلاثة فرسان خلف العباءة الحمراء في السماء... بينما كان الحارس يعبر البوابة بهدوء حاملًا الخريطة الحقيقية.\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «خداع × حركة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
           "fusionMeta": {
@@ -17118,14 +17459,14 @@
             ],
             "paletteMood": "رمادي فحمي × كهرماني/ناري حاد مع ظلال باردة"
           },
-          "reviewedAt": "-",
-          "reviewerName": "-",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "filePath": "data/rag-corpus/files/action/kw-fusion-1798026916348-161-376e1a89edcb.txt",
           "byteSize": 2197,
           "chunksCount": 1,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-23T11:55:30.915Z"
+          "indexedAt": "2026-12-23T11:55:30.630Z"
         },
         {
           "id": "kw-fusion-1798026911420-17",
@@ -17153,11 +17494,11 @@
             "إضاءة"
           ],
           "autoDiscovered": false,
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17167,9 +17508,7 @@
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
-          ],
+          "verificationIssues": [],
           "imageDataUrl": null,
           "excerptOrNotes": "【قانون القسم الهجين】 كل مصدر ضوء في المشهد يُستعمل كشاهد غير موثوق: ظل متأخر عن صاحبه، انعكاس عدسة يكشف فخًا خارج الكادر، أو شمعة تُطفأ لحظة واحدة لتبديل الحقائق وإرباك الخصم نفسيًا قبل الصدام. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 كياروسكورو قرمزي × رمادي ضبابي بارد\n【خطاف فصل جاهز】 الابتسامة على وجهه كانت واضحة في ضوء الفانوس... لكن الظلّ خلفه على الحائط كان يرفع خنجرًا بالفعل.\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «حرفة × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
           "fusionMeta": {
@@ -17195,14 +17534,14 @@
             ],
             "paletteMood": "كياروسكورو قرمزي × رمادي ضبابي بارد"
           },
-          "reviewedAt": "-",
-          "reviewerName": "-",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "filePath": "data/rag-corpus/files/color_light/kw-fusion-1798026911420-17-fb6752c31f35.txt",
           "byteSize": 2107,
           "chunksCount": 1,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-23T11:55:25.264Z"
+          "indexedAt": "2026-12-23T11:55:25.214Z"
         },
         {
           "id": "kw-fusion-1798026905245-97",
@@ -17230,11 +17569,11 @@
             "إضاءة"
           ],
           "autoDiscovered": false,
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17244,9 +17583,7 @@
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
-          ],
+          "verificationIssues": [],
           "imageDataUrl": null,
           "excerptOrNotes": "【قانون القسم الهجين】 في هذا القسم الهجين، لا ينتصر المقاتل بقوة النصل وحدها؛ كل مهارة قتالية أو درع أو دواء مرتبط برصيد مالي أو دين مُسجّل في دفتر النقابة، واستنزاف سلاح الخصم أو كسر سلسلة إمداده يُعد ضربة قاضية اقتصادية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 كياروسكورو قرمزي × رمادي ضبابي بارد\n【خطاف فصل جاهز】 قبل أن يرفع السيف، ألقى صكّ دينٍ مختوم بالرصاص على طاولة القتال: «أمامك ثلاث ضربات... بعدها تصبح قلعتك ملكًا للبنك.»\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «قتال × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
           "fusionMeta": {
@@ -17272,14 +17609,14 @@
             ],
             "paletteMood": "كياروسكورو قرمزي × رمادي ضبابي بارد"
           },
-          "reviewedAt": "-",
-          "reviewerName": "-",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "filePath": "data/rag-corpus/files/color_light/kw-fusion-1798026905245-97-f6b535529e9a.txt",
           "byteSize": 2233,
           "chunksCount": 1,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-23T11:55:20.195Z"
+          "indexedAt": "2026-12-23T11:55:20.138Z"
         },
         {
           "id": "pg-14264-speed-drawing",

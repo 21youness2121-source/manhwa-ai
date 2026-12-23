@@ -18,13 +18,53 @@ import {
 } from "./lib/bibleExtractor";
 import { sanitizeMissingAssetLinks } from "./lib/bibleContext";
 import { sanitizeAndUpgradeKnowledgeLibrary } from "./lib/knowledgeRag";
-import { computeCriticalAssetsSignature } from "./lib/storeSync";
+import { mergeProjectRecords, reconcileReloadProjects } from "./lib/projectMerge";
+import {
+  buildKeepaliveEntityPatches,
+  computeCriticalAssetsSignature,
+  subscribeServerRevision,
+} from "./lib/storeSync";
 import type { ModelRun, StudioProject, StudioTab } from "./types/studio";
 
 const STORAGE_KEY = "sifr-studio-projects-v1";
+const STORAGE_META_KEY = "sifr-studio-sync-meta-v1";
 const ACTIVE_PROJECT_KEY = "sifr-studio-active-project-id";
 const THEME_KEY = "sifr-studio-theme";
 const UI_MODE_KEY = "sifr-studio-ui-mode";
+
+interface LocalSyncMeta {
+  dirty: boolean;
+  lastMutatedAt: number;
+  lastSavedAt: number;
+  knownServerRevision: number;
+}
+
+function readSyncMeta(): LocalSyncMeta {
+  try {
+    const raw = localStorage.getItem(STORAGE_META_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LocalSyncMeta>;
+      return {
+        dirty: Boolean(parsed.dirty),
+        lastMutatedAt: Number(parsed.lastMutatedAt || 0),
+        lastSavedAt: Number(parsed.lastSavedAt || 0),
+        knownServerRevision: Number(parsed.knownServerRevision || 0),
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { dirty: false, lastMutatedAt: 0, lastSavedAt: 0, knownServerRevision: 0 };
+}
+
+function writeSyncMeta(patch: Partial<LocalSyncMeta>): void {
+  try {
+    const prev = readSyncMeta();
+    localStorage.setItem(STORAGE_META_KEY, JSON.stringify({ ...prev, ...patch }));
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function upgradeLegacySeedProjects(list: StudioProject[]): StudioProject[] {
   const freshSeed = createSeedProject();
@@ -149,10 +189,129 @@ export default function App() {
     }
   }, [activeProjectId]);
 
-  // Hydrate from server JSON store if present & auto-switch unconfigured local comfyui defaults to cloud gemini-image
+  const initialMeta = readSyncMeta();
+  const latestProjectsRef = useRef(projects);
+  const lastSyncedProjectsRef = useRef<StudioProject[]>(projects);
+  const pendingSaveRef = useRef(initialMeta.dirty);
+  const dirtyRef = useRef(initialMeta.dirty);
+  const skipNextSaveRef = useRef(false);
+  const saveInFlightRef = useRef(false);
+  const saveQueuedRef = useRef(false);
+  const serverRevisionRef = useRef(initialMeta.knownServerRevision);
+  const lastCriticalSigRef = useRef("");
+
+  useEffect(() => {
+    return subscribeServerRevision((rev) => {
+      if (rev > serverRevisionRef.current) {
+        serverRevisionRef.current = rev;
+        writeSyncMeta({ knownServerRevision: rev });
+      }
+    });
+  }, []);
+
+  const flushProjectsToServer = async (explicitSnapshot?: StudioProject[]) => {
+    if (explicitSnapshot) {
+      latestProjectsRef.current = explicitSnapshot;
+    }
+    if (saveInFlightRef.current) {
+      saveQueuedRef.current = true;
+      pendingSaveRef.current = true;
+      return;
+    }
+    saveInFlightRef.current = true;
+    try {
+      do {
+        saveQueuedRef.current = false;
+        pendingSaveRef.current = false;
+        const snapshot = latestProjectsRef.current;
+        const res = await fetch("/api/projects", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            projects: snapshot,
+            baseRevision: serverRevisionRef.current,
+          }),
+        });
+        if (!res.ok) {
+          pendingSaveRef.current = true;
+          dirtyRef.current = true;
+          writeSyncMeta({ dirty: true });
+          setToast({
+            msg: `تعذّر حفظ التغييرات على الخادم (رمز ${res.status}) — التعديلات محفوظة مؤقتًا في المتصفح.`,
+            isError: true,
+          });
+          break;
+        }
+        const json = (await res.json().catch(() => null)) as {
+          revision?: number;
+          mergedFromServer?: boolean;
+        } | null;
+        if (typeof json?.revision === "number") {
+          const nextRev = Math.max(serverRevisionRef.current, json.revision);
+          serverRevisionRef.current = nextRev;
+          writeSyncMeta({ knownServerRevision: nextRev });
+        }
+        if (!saveQueuedRef.current) {
+          lastSyncedProjectsRef.current = snapshot;
+          dirtyRef.current = false;
+          writeSyncMeta({ dirty: false, lastSavedAt: Date.now() });
+        }
+        if (json?.mergedFromServer && !saveQueuedRef.current) {
+          void refreshProjectsFromServer();
+        }
+      } while (saveQueuedRef.current);
+    } catch {
+      pendingSaveRef.current = true;
+      dirtyRef.current = true;
+      writeSyncMeta({ dirty: true });
+    } finally {
+      saveInFlightRef.current = false;
+    }
+  };
+
+  const refreshProjectsFromServer = async () => {
+    try {
+      const res = await fetch("/api/projects");
+      if (!res.ok) return;
+      const json = (await res.json()) as { projects?: StudioProject[]; revision?: number };
+      if (typeof json.revision === "number") {
+        serverRevisionRef.current = Math.max(serverRevisionRef.current, json.revision);
+        writeSyncMeta({ knownServerRevision: serverRevisionRef.current });
+      }
+      if (Array.isArray(json.projects) && json.projects.length > 0) {
+        const upgraded = upgradeLegacySeedProjects(json.projects);
+        const currentById = new Map(latestProjectsRef.current.map((p) => [p.id, p]));
+        // Merge safely so any concurrent client edit made during the fetch is never lost
+        const merged = upgraded.map((sp) => {
+          const lp = currentById.get(sp.id);
+          if (!lp || (!dirtyRef.current && !saveQueuedRef.current)) return sp;
+          return mergeProjectRecords(lp, sp, { includeMissingEntitiesFromOther: true }).project;
+        });
+        lastCriticalSigRef.current = computeCriticalAssetsSignature(merged);
+        if (!dirtyRef.current && !saveQueuedRef.current) {
+          lastSyncedProjectsRef.current = merged;
+        }
+        skipNextSaveRef.current = true;
+        setProjects(merged);
+      }
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  // Hydrate from server JSON store if present & reconcile with localStorage safely on F5/restart
   const [serverHydrated, setServerHydrated] = useState(false);
   useEffect(() => {
     let active = true;
+    const syncMetaOnBoot = readSyncMeta();
+    const hasExistingLocalStorage = (() => {
+      try {
+        return Boolean(localStorage.getItem(STORAGE_KEY));
+      } catch {
+        return false;
+      }
+    })();
+
     Promise.all([
       fetch("/api/projects").then((r) => (r.ok ? r.json() : null)).catch(() => null),
       fetch("/api/providers").then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -209,13 +368,21 @@ export default function App() {
           });
         };
 
-        if (projJson?.projects && Array.isArray(projJson.projects) && projJson.projects.length > 0) {
-          if (typeof projJson.revision === "number") {
-            serverRevisionRef.current = projJson.revision;
-          }
-          const upgraded = applyCloudDefault(upgradeLegacySeedProjects(projJson.projects));
-          const { cleaned, totalCleared } = sanitizeList(upgraded);
+        const rawServerList =
+          projJson?.projects && Array.isArray(projJson.projects) && projJson.projects.length > 0
+            ? applyCloudDefault(upgradeLegacySeedProjects(projJson.projects))
+            : null;
+        const serverRev = typeof projJson?.revision === "number" ? projJson.revision : 0;
+
+        if (rawServerList && !hasExistingLocalStorage) {
+          // Fresh browser with no localStorage: hydrate directly from server
+          serverRevisionRef.current = serverRev;
+          writeSyncMeta({ dirty: false, knownServerRevision: serverRev });
+          const { cleaned, totalCleared } = sanitizeList(rawServerList);
           lastCriticalSigRef.current = computeCriticalAssetsSignature(cleaned);
+          lastSyncedProjectsRef.current = cleaned;
+          dirtyRef.current = false;
+          pendingSaveRef.current = false;
           skipNextSaveRef.current = true;
           setProjects(cleaned);
           setActiveProjectId((prevId) => {
@@ -232,16 +399,54 @@ export default function App() {
               msg: `تم إخفاء ${totalCleared} رابط صورة مفقود من المشروع التجريبي وتجهيز البطاقات لإعادة التوليد.`,
             });
           }
+          return;
+        }
+
+        const localUpgraded = applyCloudDefault(upgradeLegacySeedProjects(latestProjectsRef.current));
+        const reconciled = reconcileReloadProjects({
+          localProjects: localUpgraded,
+          serverProjects: rawServerList,
+          localDirty: syncMetaOnBoot.dirty || dirtyRef.current,
+          knownServerRevision: syncMetaOnBoot.knownServerRevision,
+          serverRevision: serverRev,
+        });
+
+        const { cleaned, totalCleared } = sanitizeList(reconciled.projects);
+        const effectiveRev = Math.max(serverRev, 0);
+        serverRevisionRef.current = effectiveRev;
+        lastCriticalSigRef.current = computeCriticalAssetsSignature(cleaned);
+        skipNextSaveRef.current = true;
+        setProjects(cleaned);
+        setActiveProjectId((prevId) => {
+          try {
+            const savedId = localStorage.getItem(ACTIVE_PROJECT_KEY);
+            if (savedId && cleaned.some((p) => p.id === savedId)) return savedId;
+          } catch {
+            // ignore storage errors
+          }
+          return cleaned.some((p) => p.id === prevId) ? prevId : cleaned[0].id;
+        });
+
+        if (reconciled.needsServerSync) {
+          pendingSaveRef.current = true;
+          dirtyRef.current = true;
+          writeSyncMeta({ dirty: true, knownServerRevision: effectiveRev });
+          void flushProjectsToServer(cleaned);
+          if (reconciled.reason === "server-rollback" || reconciled.reason === "local-newer-assets") {
+            setToast({
+              msg: "تم الحفاظ على أحدث تعديلاتك وصورك من ذاكرة المتصفح ومزامنتها مع الخادم.",
+            });
+          }
         } else {
-          setProjects((prev) => {
-            const base = !comfyConfigured && fallbackCloudImg ? applyCloudDefault(prev) : prev;
-            const { cleaned, totalCleared } = sanitizeList(base);
-            if (totalCleared > 0) {
-              setToast({
-                msg: `تم إخفاء ${totalCleared} رابط صورة مفقود من المشروع التجريبي وتجهيز البطاقات لإعادة التوليد.`,
-              });
-            }
-            return cleaned;
+          lastSyncedProjectsRef.current = cleaned;
+          dirtyRef.current = false;
+          pendingSaveRef.current = false;
+          writeSyncMeta({ dirty: false, knownServerRevision: effectiveRev });
+        }
+
+        if (totalCleared > 0) {
+          setToast({
+            msg: `تم إخفاء ${totalCleared} رابط صورة مفقود من المشروع التجريبي وتجهيز البطاقات لإعادة التوليد.`,
           });
         }
       })
@@ -252,75 +457,6 @@ export default function App() {
       active = false;
     };
   }, []);
-
-  const latestProjectsRef = useRef(projects);
-  const pendingSaveRef = useRef(false);
-  const skipNextSaveRef = useRef(false);
-  const saveInFlightRef = useRef(false);
-  const saveQueuedRef = useRef(false);
-  const serverRevisionRef = useRef(0);
-  const lastCriticalSigRef = useRef("");
-
-  const flushProjectsToServer = async (explicitSnapshot?: StudioProject[]) => {
-    if (explicitSnapshot) {
-      latestProjectsRef.current = explicitSnapshot;
-    }
-    if (saveInFlightRef.current) {
-      saveQueuedRef.current = true;
-      pendingSaveRef.current = true;
-      return;
-    }
-    saveInFlightRef.current = true;
-    try {
-      do {
-        saveQueuedRef.current = false;
-        pendingSaveRef.current = false;
-        const snapshot = latestProjectsRef.current;
-        const res = await fetch("/api/projects", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            projects: snapshot,
-            baseRevision: serverRevisionRef.current,
-          }),
-        });
-        if (!res.ok) {
-          setToast({
-            msg: `تعذّر حفظ التغييرات على الخادم (رمز ${res.status}) — يرجى إعادة المحاولة.`,
-            isError: true,
-          });
-          break;
-        }
-        const json = (await res.json().catch(() => null)) as { revision?: number } | null;
-        if (typeof json?.revision === "number") {
-          serverRevisionRef.current = Math.max(serverRevisionRef.current, json.revision);
-        }
-      } while (saveQueuedRef.current);
-    } catch {
-      pendingSaveRef.current = true;
-    } finally {
-      saveInFlightRef.current = false;
-    }
-  };
-
-  const refreshProjectsFromServer = async () => {
-    try {
-      const res = await fetch("/api/projects");
-      if (!res.ok) return;
-      const json = (await res.json()) as { projects?: StudioProject[]; revision?: number };
-      if (typeof json.revision === "number") {
-        serverRevisionRef.current = json.revision;
-      }
-      if (Array.isArray(json.projects) && json.projects.length > 0) {
-        const upgraded = upgradeLegacySeedProjects(json.projects);
-        lastCriticalSigRef.current = computeCriticalAssetsSignature(upgraded);
-        skipNextSaveRef.current = true;
-        setProjects(upgraded);
-      }
-    } catch {
-      // ignore transient error
-    }
-  };
 
   useEffect(() => {
     latestProjectsRef.current = projects;
@@ -338,6 +474,8 @@ export default function App() {
     const isCriticalChange = nextSig !== lastCriticalSigRef.current;
     lastCriticalSigRef.current = nextSig;
     pendingSaveRef.current = true;
+    dirtyRef.current = true;
+    writeSyncMeta({ dirty: true, lastMutatedAt: Date.now() });
     if (isCriticalChange) {
       void flushProjectsToServer();
       return;
@@ -350,13 +488,11 @@ export default function App() {
 
   useEffect(() => {
     const flushPending = () => {
-      if (!serverHydrated || !pendingSaveRef.current) return;
+      if (!serverHydrated || (!pendingSaveRef.current && !dirtyRef.current)) return;
       const body = JSON.stringify({
         projects: latestProjectsRef.current,
         baseRevision: serverRevisionRef.current,
       });
-      // Only use keepalive when strictly under the browser's 64KB cap; larger saves
-      // are already persisted immediately via asset/entity endpoints and 0ms queue.
       if (body.length < 58_000) {
         pendingSaveRef.current = false;
         void fetch("/api/projects", {
@@ -365,7 +501,33 @@ export default function App() {
           body,
           keepalive: true,
         }).catch(() => {});
-      } else if (!saveInFlightRef.current) {
+        return;
+      }
+      // Payload exceeds 64KB browser keepalive cap: dispatch targeted <55KB entity patches with keepalive
+      const patches = buildKeepaliveEntityPatches(
+        lastSyncedProjectsRef.current,
+        latestProjectsRef.current,
+      );
+      for (const patchInput of patches) {
+        const patchBody = JSON.stringify({
+          projectId: patchInput.projectId,
+          kind: patchInput.kind,
+          entityId: patchInput.entityId,
+          chapterId: patchInput.chapterId,
+          patch: patchInput.patch,
+          upsert: Boolean(patchInput.upsert),
+          action: patchInput.action,
+        });
+        if (patchBody.length < 58_000) {
+          void fetch("/api/projects/patch-entity", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: patchBody,
+            keepalive: true,
+          }).catch(() => {});
+        }
+      }
+      if (!saveInFlightRef.current) {
         void flushProjectsToServer();
       }
     };

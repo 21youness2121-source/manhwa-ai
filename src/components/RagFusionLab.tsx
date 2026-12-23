@@ -21,6 +21,7 @@ import {
   formatFusionFullText,
   pickSurpriseFusionCombination,
 } from "../lib/ragFusionEngine";
+import { notifyServerRevision, patchProjectEntity } from "../lib/storeSync";
 import type { KnowledgeWork, RagDomain, StudioProject } from "../types/studio";
 
 interface RagFusionLabProps {
@@ -230,6 +231,7 @@ export function RagFusionLab({
     if (!indexResp.ok) {
       throw new Error(indexJson.error || "تعذر حفظ ملف القسم الهجين وحساب بصمة SHA-256.");
     }
+    notifyServerRevision(indexJson.storeRevision);
 
     let copyFlaggedCount = 0;
     try {
@@ -343,6 +345,14 @@ export function RagFusionLab({
     } catch {
       // keep local cleanup resilient
     }
+    void patchProjectEntity({
+      projectId: project.id,
+      kind: "knowledge-work",
+      entityId: work.id,
+      action: "delete",
+      patch: {},
+      keepalive: true,
+    });
     onUpdateProject((prev) => ({
       ...prev,
       knowledgeLibrary: prev.knowledgeLibrary.filter((k) => k.id !== work.id),
