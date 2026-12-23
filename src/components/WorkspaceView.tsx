@@ -46,11 +46,13 @@ import {
   compileCoverPrompt,
   compileEnvironmentSheetPrompt,
   resolveActiveOutfitForChapter,
+  resolveEnvironmentAngleForPanel,
   resolveImageAdapter,
 } from "../lib/chapterAutoBinder";
 import { isEligibleForRag, retrieveApprovedContext, retrieveApprovedVisualContext } from "../lib/knowledgeRag";
 import { resolveGuardrails } from "../lib/contentGuardrails";
 import { resolveTurnaroundAngleLabel } from "../lib/motionLibrary";
+import { patchProjectEntity } from "../lib/storeSync";
 import {
   buildConsistencyFingerprintInput,
   buildModelSwitchPack,
@@ -69,6 +71,7 @@ import type {
   ChapterRevision,
   ContinuityIssue,
   DialogueBubble,
+  EnvironmentEntry,
   MangaEffectKind,
   ModelRun,
   StoryboardPanel,
@@ -565,6 +568,18 @@ export function WorkspaceView({
         activeRevisionId: newRev.id,
       };
       updateChapter(() => updatedChapterObj);
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "chapter",
+        chapterId: chapter.id,
+        patch: {
+          status: updatedChapterObj.status,
+          editedAfterCanon: updatedChapterObj.editedAfterCanon,
+          revisions: updatedChapterObj.revisions,
+          activeRevisionId: updatedChapterObj.activeRevisionId,
+        },
+        keepalive: true,
+      });
       onAddRun({
         id: runId,
         stage: "صياغة فصل",
@@ -876,6 +891,12 @@ export function WorkspaceView({
                 outfitNotes: string;
                 exclusions: string;
                 englishVisualPrompt: string;
+                environmentAngle?: StoryboardPanel["environmentAngle"];
+                poseDirective?: string;
+                handAndPropAction?: string;
+                backgroundExtras?: StoryboardPanel["backgroundExtras"];
+                outfitWearCondition?: StoryboardPanel["outfitWearCondition"];
+                scientificPrinciple?: string;
                 bubbles: { kind: string; speaker: string; text: string }[];
               },
               idx: number,
@@ -897,6 +918,12 @@ export function WorkspaceView({
               outfitNotes: p.outfitNotes || "",
               exclusions: p.exclusions || "",
               englishVisualPrompt: p.englishVisualPrompt || "",
+              environmentAngle: p.environmentAngle || "auto",
+              poseDirective: p.poseDirective || undefined,
+              handAndPropAction: p.handAndPropAction || undefined,
+              backgroundExtras: p.backgroundExtras || undefined,
+              outfitWearCondition: p.outfitWearCondition || undefined,
+              scientificPrinciple: p.scientificPrinciple || undefined,
               imageUrl: null,
               panelFormat: "vertical" as const,
               gutterAfter: "normal" as const,
@@ -1050,6 +1077,12 @@ export function WorkspaceView({
           aspectRatio: sheet.aspectRatio,
           strictReferenceLock: false,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "character-portrait",
+            entityId: charId,
+            preserveApproved: true,
+          },
         }),
       });
       const json = await res.json();
@@ -1133,6 +1166,11 @@ export function WorkspaceView({
           size: sheet.size,
           aspectRatio: sheet.aspectRatio,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "environment-ref",
+            entityId: envId,
+          },
         }),
       });
       const json = await res.json();
@@ -1140,14 +1178,42 @@ export function WorkspaceView({
         onNotify(json.error || "مزود الصور غير مهيأ لتوليد مرجع الموقع.", true);
         return false;
       }
+      const newImageUrl = String(json.imageUrl);
+      const isMultiAngle = (targetEnv.sheetMode || "multi-angle-sheet") === "multi-angle-sheet";
+      let splitAngles: EnvironmentEntry["referenceAngles"] | undefined;
+      if (isMultiAngle) {
+        try {
+          const splitRes = await fetch("/api/environments/split-angles", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              referenceUrl: newImageUrl,
+              projectId: project.id,
+              environmentId: envId,
+            }),
+          });
+          if (splitRes.ok) {
+            const splitJson = await splitRes.json();
+            if (splitJson.angles) splitAngles = splitJson.angles;
+          }
+        } catch {
+          // Runtime safety net in image-preview will still split on demand
+        }
+      }
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((e) =>
-          e.id === envId ? { ...e, referenceUrl: String(json.imageUrl) } : e,
+          e.id === envId
+            ? { ...e, referenceUrl: newImageUrl, referenceAngles: splitAngles }
+            : e,
         ),
         updatedAt: new Date().toISOString().slice(0, 10),
       }));
-      onNotify(`تم توليد مرجع الموقع «${targetEnv.name}» بأسلوب المشروع (هذا الموقع فقط).`);
+      onNotify(
+        splitAngles
+          ? `تم توليد مرجع الموقع «${targetEnv.name}» وتقسيمه تلقائيًا إلى 3 زوايا منفصلة.`
+          : `تم توليد مرجع الموقع «${targetEnv.name}» بأسلوب المشروع (هذا الموقع فقط).`,
+      );
       return true;
     } catch {
       onNotify("تعذّر الاتصال بمزود الصور.", true);
@@ -1196,6 +1262,11 @@ export function WorkspaceView({
           characterReferences: coverSpec.characterReferences,
           environmentReference: coverSpec.environmentReference,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "chapter-cover",
+            entityId: chapter.id,
+          },
         }),
       });
       const json = await res.json();
@@ -1243,8 +1314,23 @@ export function WorkspaceView({
         sheetLayout: c.sheetLayout || "turnaround-4",
         entityType: inferEntityType(c.canonicalName, c.role, c.entityType, c.visualFixed.ageLook),
       }));
+    const chosenEnvAngle = resolveEnvironmentAngleForPanel(
+      targetPanel.shotType,
+      targetPanel.cameraAngle,
+      targetPanel.blockingAxis,
+      targetPanel.action,
+      targetPanel.environmentAngle,
+    );
+    const angleCropUrl = panelEnv?.referenceAngles?.[chosenEnvAngle];
     const environmentReference = panelEnv?.referenceUrl
-      ? { id: panelEnv.id, name: panelEnv.name, url: panelEnv.referenceUrl }
+      ? {
+          id: panelEnv.id,
+          name: panelEnv.name,
+          url: angleCropUrl || panelEnv.referenceUrl,
+          sheetMode: panelEnv.sheetMode || "multi-angle-sheet",
+          angleKey: chosenEnvAngle,
+          alreadySingleAngle: Boolean(angleCropUrl),
+        }
       : null;
 
     const ragQuery = `${projContext.discovery.primaryGenre} ${projContext.discovery.tone} ${targetPanel.action} ${targetPanel.lighting} ${panelEnv?.name || ""}`;
@@ -1322,6 +1408,12 @@ export function WorkspaceView({
         styleReference,
         comfyWorkflow: parsedWorkflow,
         guardrails: resolveGuardrails(projContext),
+        persistTarget: {
+          projectId: projContext.id,
+          kind: "panel-image",
+          chapterId: chContext.id,
+          entityId: targetPanel.id,
+        },
       }),
     });
     const json = await res.json();
@@ -1718,6 +1810,12 @@ export function WorkspaceView({
                 outfitNotes: string;
                 exclusions: string;
                 englishVisualPrompt: string;
+                environmentAngle?: StoryboardPanel["environmentAngle"];
+                poseDirective?: string;
+                handAndPropAction?: string;
+                backgroundExtras?: StoryboardPanel["backgroundExtras"];
+                outfitWearCondition?: StoryboardPanel["outfitWearCondition"];
+                scientificPrinciple?: string;
                 bubbles: { kind: string; speaker: string; text: string }[];
               },
               idx: number,
@@ -1739,6 +1837,12 @@ export function WorkspaceView({
               outfitNotes: p.outfitNotes || "",
               exclusions: p.exclusions || "",
               englishVisualPrompt: p.englishVisualPrompt || "",
+              environmentAngle: p.environmentAngle || "auto",
+              poseDirective: p.poseDirective || undefined,
+              handAndPropAction: p.handAndPropAction || undefined,
+              backgroundExtras: p.backgroundExtras || undefined,
+              outfitWearCondition: p.outfitWearCondition || undefined,
+              scientificPrinciple: p.scientificPrinciple || undefined,
               imageUrl: null,
               panelFormat: "vertical" as const,
               gutterAfter: "normal" as const,
@@ -1914,6 +2018,18 @@ export function WorkspaceView({
               : p,
           ),
         }));
+        void patchProjectEntity({
+          projectId: project.id,
+          kind: "panel",
+          chapterId: chapter.id,
+          entityId: panelId,
+          patch: {
+            imageUrl: dataUrl,
+            imageSha256: hash,
+            modelUsed: "رفع يدوي من الكاتب",
+            approvalStatus: "pending",
+          },
+        });
         onNotify(`تم رفع صورة اللوحة وحساب بصمة SHA-256 (${hash.slice(0, 10)}…).`);
       });
     };
@@ -4014,6 +4130,108 @@ export function WorkspaceView({
                             className="w-full mt-1 px-2 py-1.5 bg-sheet border border-line rounded text-ink text-xs focus:outline-none focus:border-accent"
                           />
                         </label>
+                        {(() => {
+                          const envForAngle = project.environments.find(
+                            (ev) => ev.id === selectedPanel.environmentId,
+                          );
+                          const activeAngle = resolveEnvironmentAngleForPanel(
+                            selectedPanel.shotType,
+                            selectedPanel.cameraAngle,
+                            selectedPanel.blockingAxis,
+                            selectedPanel.action,
+                            selectedPanel.environmentAngle,
+                          );
+                          const angleLabel =
+                            activeAngle === "reverse"
+                              ? "عكسية (Reverse)"
+                              : activeAngle === "depth"
+                                ? "عمق (Depth)"
+                                : "تأسيسية (Establishing)";
+                          const hasCropped = Boolean(envForAngle?.referenceAngles?.[activeAngle]);
+                          return (
+                            <>
+                              <label className="block">
+                                <span className="text-muted">زاوية مرجع الموقع</span>
+                                <select
+                                  value={selectedPanel.environmentAngle || "auto"}
+                                  onChange={(e) =>
+                                    updateChapter((ch) => ({
+                                      ...ch,
+                                      panels: ch.panels.map((p) =>
+                                        p.id === selectedPanel.id
+                                          ? {
+                                              ...p,
+                                              environmentAngle: e.target
+                                                .value as StoryboardPanel["environmentAngle"],
+                                            }
+                                          : p,
+                                      ),
+                                    }))
+                                  }
+                                  className="w-full mt-1 px-2 py-1.5 bg-sheet border border-line rounded text-ink"
+                                >
+                                  <option value="auto">تلقائي حسب اللقطة ({angleLabel})</option>
+                                  <option value="establishing">تأسيسية رئيسية (Establishing)</option>
+                                  <option value="reverse">زاوية عكسية (Reverse 180°)</option>
+                                  <option value="depth">عمق / امتداد المكان (Depth)</option>
+                                </select>
+                                <span className="block mt-1 text-[11px] text-muted">
+                                  الزاوية المستخدمة: {angleLabel} ·{" "}
+                                  {hasCropped
+                                    ? "نسخة مقسمة جاهزة"
+                                    : envForAngle?.referenceUrl
+                                      ? "سيتم القص تلقائيًا وقت التوليد"
+                                      : "بدون صورة مرجعية"}
+                                </span>
+                              </label>
+                              <label className="block">
+                                <span className="text-muted">توجيه وضعية الجسد (Pose Directive)</span>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={selectedPanel.poseDirective || ""}
+                                  onChange={(e) =>
+                                    updateChapter((ch) => ({
+                                      ...ch,
+                                      panels: ch.panels.map((p) =>
+                                        p.id === selectedPanel.id
+                                          ? { ...p, poseDirective: e.target.value }
+                                          : p,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="e.g. Leaning forward over the cracked tile, weight on right knee"
+                                  className="w-full mt-1 px-2 py-1.5 bg-sheet border border-line rounded text-ink text-xs font-mono-tabular focus:outline-none focus:border-accent"
+                                />
+                              </label>
+                              <label className="block md:col-span-2">
+                                <span className="text-muted">حركة اليدين والغرض (Hands & Props)</span>
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={selectedPanel.handAndPropAction || ""}
+                                  onChange={(e) =>
+                                    updateChapter((ch) => ({
+                                      ...ch,
+                                      panels: ch.panels.map((p) =>
+                                        p.id === selectedPanel.id
+                                          ? { ...p, handAndPropAction: e.target.value }
+                                          : p,
+                                      ),
+                                    }))
+                                  }
+                                  placeholder="e.g. Right hand gripping brass lantern; left hand braced against iron railing"
+                                  className="w-full mt-1 px-2 py-1.5 bg-sheet border border-line rounded text-ink text-xs font-mono-tabular focus:outline-none focus:border-accent"
+                                />
+                                {compiledPrompt?.repeatedPoseWarning && (
+                                  <span className="block mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                                    تنبيه اتساق: {compiledPrompt.repeatedPoseWarning}
+                                  </span>
+                                )}
+                              </label>
+                            </>
+                          );
+                        })()}
                         <div className="md:col-span-2 flex flex-wrap items-center gap-3">
                           <span className="text-muted">الشخصيات المقفلة في اللوحة:</span>
                           {project.characters.map((c) => {
@@ -4164,18 +4382,37 @@ export function WorkspaceView({
                                 (e) => e.id === selectedPanel.environmentId,
                               );
                               if (!envRef) return null;
+                              const activeEnvAngle = resolveEnvironmentAngleForPanel(
+                                selectedPanel.shotType,
+                                selectedPanel.cameraAngle,
+                                selectedPanel.blockingAxis,
+                                selectedPanel.action,
+                                selectedPanel.environmentAngle,
+                              );
+                              const activeEnvAngleLabel =
+                                activeEnvAngle === "reverse"
+                                  ? "عكسية"
+                                  : activeEnvAngle === "depth"
+                                    ? "عمق"
+                                    : "تأسيسية";
+                              const envThumbUrl =
+                                envRef.referenceAngles?.[activeEnvAngle] || envRef.referenceUrl;
                               return (
                                 <div className="flex items-center gap-2 px-2 py-1 rounded border border-line bg-paper">
-                                  {envRef.referenceUrl && (
+                                  {envThumbUrl && (
                                     <img
-                                      src={envRef.referenceUrl}
-                                      alt={envRef.name}
+                                      src={envThumbUrl}
+                                      alt={`${envRef.name} — ${activeEnvAngleLabel}`}
                                       className="w-6 h-6 rounded object-cover border border-line"
                                     />
                                   )}
                                   <span className="font-medium text-ink">{envRef.name}:</span>
                                   <span className={envRef.referenceUrl ? "text-emerald-700 dark:text-emerald-400" : "text-muted"}>
-                                    {envRef.referenceUrl ? "مرجع الموقع مربوط" : "وصف معماري نصي"}
+                                    {envRef.referenceUrl
+                                      ? envRef.referenceAngles?.[activeEnvAngle]
+                                        ? `زاوية ${activeEnvAngleLabel} مقسمة`
+                                        : `مرجع الموقع (${activeEnvAngleLabel})`
+                                      : "وصف معماري نصي"}
                                   </span>
                                   <button
                                     type="button"

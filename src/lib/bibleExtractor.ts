@@ -1,5 +1,6 @@
 import { parseComicScript } from "./comicScriptEngine";
 import type {
+  BackgroundExtras,
   ChapterEntry,
   CharacterEntityType,
   CharacterEntry,
@@ -61,6 +62,9 @@ export interface ExtractedEnvironmentInput {
   };
   movementPaths?: string;
   elevationAndScale?: string;
+  sheetMode?: "single-establishing" | "multi-angle-sheet";
+  sheetModeReason?: string;
+  defaultExtras?: BackgroundExtras;
   englishDesc?: string;
 }
 
@@ -962,16 +966,16 @@ export function mergeExtractedBible(
         versionTag: `env-v${chapterNumber}.0`,
         compassLayout: incomingEnv.compassLayout?.trim() || "",
         landmarks: incomingEnv.landmarks?.trim() || "",
-        lightingDefault:
-          incomingEnv.lightingDefault?.trim() || "إضاءة درامية متوافقة مع بصمة الأسلوب البصري",
-        weatherAndTime: incomingEnv.weatherAndTime?.trim() || "وفق توقيت المشهد",
-        materialsAndPalette:
-          incomingEnv.materialsAndPalette?.trim() || prev.styleProfile.colorPaletteDesc,
+        lightingDefault: incomingEnv.lightingDefault?.trim() || "",
+        weatherAndTime: incomingEnv.weatherAndTime?.trim() || "",
+        materialsAndPalette: incomingEnv.materialsAndPalette?.trim() || "",
         stateChanges: incomingEnv.stateChanges?.trim() || `رُصد في الفصل ${chapterNumber}`,
         spatialZones: normalizedZones,
         movementPaths: incomingEnv.movementPaths?.trim() || undefined,
         elevationAndScale: incomingEnv.elevationAndScale?.trim() || undefined,
-        sheetMode: "multi-angle-sheet",
+        sheetMode: incomingEnv.sheetMode,
+        sheetModeReason: incomingEnv.sheetModeReason?.trim() || undefined,
+        defaultExtras: incomingEnv.defaultExtras,
         englishDesc: incomingEnv.englishDesc?.trim() || undefined,
         referenceUrl: null,
       };
@@ -989,6 +993,13 @@ export function mergeExtractedBible(
           cur.landmarks && !cur.landmarks.startsWith("معالم ")
             ? cur.landmarks
             : incomingEnv.landmarks?.trim() || cur.landmarks,
+        lightingDefault: cur.lightingDefault?.trim() || incomingEnv.lightingDefault?.trim() || "",
+        weatherAndTime: cur.weatherAndTime?.trim() || incomingEnv.weatherAndTime?.trim() || "",
+        materialsAndPalette: cur.materialsAndPalette?.trim() || incomingEnv.materialsAndPalette?.trim() || "",
+        stateChanges:
+          cur.stateChanges && cur.stateChanges !== "لا تغييرات بعد"
+            ? cur.stateChanges
+            : incomingEnv.stateChanges?.trim() || `رُصد في الفصل ${chapterNumber}`,
         spatialZones: {
           foreground: cur.spatialZones?.foreground?.trim() || normalizedZones?.foreground || "",
           midground: cur.spatialZones?.midground?.trim() || normalizedZones?.midground || "",
@@ -996,6 +1007,9 @@ export function mergeExtractedBible(
         },
         movementPaths: cur.movementPaths?.trim() || incomingEnv.movementPaths?.trim() || undefined,
         elevationAndScale: cur.elevationAndScale?.trim() || incomingEnv.elevationAndScale?.trim() || undefined,
+        sheetMode: cur.sheetMode || incomingEnv.sheetMode,
+        sheetModeReason: cur.sheetModeReason?.trim() || incomingEnv.sheetModeReason?.trim() || undefined,
+        defaultExtras: cur.defaultExtras ?? incomingEnv.defaultExtras,
         englishDesc: cur.englishDesc?.trim() || incomingEnv.englishDesc?.trim() || undefined,
       };
       nextEnvironments[targetIdx] = enrichEnvironmentDetailsLocally(merged, prev);
@@ -1752,59 +1766,186 @@ function inferSpatialArchetype(envName: string, extraText: string): SpatialArche
   };
 }
 
+export function recommendEnvironmentSheetMode(
+  env: Pick<EnvironmentEntry, "name" | "compassLayout" | "landmarks" | "movementPaths" | "elevationAndScale">,
+  contextText = "",
+): { sheetMode: "single-establishing" | "multi-angle-sheet"; reason: string } {
+  const hay = `${env.name} ${env.compassLayout || ""} ${env.landmarks || ""} ${env.movementPaths || ""} ${env.elevationAndScale || ""} ${contextText}`.toLowerCase();
+  const isCompactSingleRoom =
+    /حجره|غرفه صغير|مكتب صغير|زنزان|خزان|كشك|ممر ضيق|حمام|قبو صغير|انتظار|متواضع|مخزن صغير|small room|office|cell|closet|booth|waiting room|tiny/.test(
+      hay,
+    ) && !/محطه|قطار|ساحه|قصر|قلعه|جسر|سوق|ميناء|قاعه كب|ضخم|واسع|شاسع|مستوي|طوابق|نفق|station|plaza|cathedral|castle|bridge|market|harbor|massive|vast|multi-level|overpass/.test(hay);
+
+  if (isCompactSingleRoom) {
+    return {
+      sheetMode: "single-establishing",
+      reason: "مقترح تلقائيًا: لقطة تأسيسية مفردة لمساحة محدودة أو ذات زاوية تركيز واحدة",
+    };
+  }
+
+  const isComplexHub =
+    /محطه|قطار|قصر|قلعه|برج|ساحه|ميدان|جسر|سوق|ميناء|قاعه|ارشيف|مستودع|معمل|مكتبه|مرصد|نفق|غابه|معركه|مطار|station|train|palace|castle|tower|bridge|market|harbor|archive|warehouse|hall|observatory|tunnel|overpass|multi|east|west|north|south|شرق|غرب|شمال|جنوب|سلم|سلالم|جسر/.test(
+      hay,
+    );
+
+  if (isComplexHub) {
+    return {
+      sheetMode: "multi-angle-sheet",
+      reason: "مقترح تلقائيًا: ورقة متعددة الزوايا لتعدّد المداخل والمستويات وحاجة المشهد لزاوية عكسية وعمق",
+    };
+  }
+
+  return {
+    sheetMode: "single-establishing",
+    reason: "مقترح تلقائيًا: لقطة تأسيسية مفردة (16:9) للحفاظ على نقاء المرجع وسهولة التوليد",
+  };
+}
+
+export function recommendEnvironmentExtras(
+  envName: string,
+  contextText = "",
+): BackgroundExtras {
+  const hay = `${envName} ${contextText}`.toLowerCase();
+  if (/مهجور|مغلق|سري|نفق|كهف|حجره|غرفه متواضعه|انتظار محروس|سرداب|بندول|abandoned|sealed|empty|deserted|crypt|secret|cell/.test(hay)) {
+    return "none";
+  }
+  if (/سوق|ميدان|بزار|market|bazaar|square/.test(hay)) return "busy-street-market";
+  if (/حراسه|ثكنه|بوابه امن|سور|نقطه تفتيش|guard|checkpoint|barracks|wall/.test(hay)) return "patrolling-guards";
+  if (/حانه|مقهي|مطعم|نقابه|tavern|inn|guild|cafe/.test(hay)) return "tavern-guild-patrons";
+  if (/معمل|مختبر|مرصد|مكتبه|ارشيف|هيئه|اكاديم|lab|observatory|library|archive|academy/.test(hay)) {
+    return /مهجور|مغلق|رطب|متواضع/.test(hay) ? "none" : "scholars-alchemists";
+  }
+  if (/معركه|ساحه حرب|جبهه|حصار|battle|war|siege/.test(hay)) return "distant-battle-troops";
+  if (/شارع|حي|مدينه|طريق|ميناء|street|city|alley|district|port|harbor/.test(hay)) {
+    return /مهجور|مغلق/.test(hay) ? "none" : "silhouetted-pedestrians";
+  }
+  return "none";
+}
+
+function unifyEnglishLightingAndTextRules(raw: string): string {
+  return (raw || "")
+    .replace(/\b(?:no text|without text|zero text|signage|signs with text|readable text)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /**
- * Enriches a single EnvironmentEntry deterministically without overwriting existing user edits.
+ * Enriches a single EnvironmentEntry deterministically across all 14 card fields.
+ * By default (`overwriteAll: false`) protects custom user edits while upgrading placeholders.
+ * With `overwriteAll: true`, refreshes every spatial, lighting, weather, extras, and sheetMode field.
  */
 export function enrichEnvironmentDetailsLocally(
   env: EnvironmentEntry,
   project?: Pick<StudioProject, "chapters" | "discovery" | "styleProfile">,
+  options?: { overwriteAll?: boolean },
 ): EnvironmentEntry {
+  const overwriteAll = Boolean(options?.overwriteAll);
+  const chapterNumbers: number[] = [];
+  const chapterTimes: string[] = [];
   const chapterTextHints: string[] = [];
   if (project?.chapters) {
     const normEnv = normalizeArabicEntityKey(env.name);
     for (const ch of project.chapters) {
+      let matchedInCh = false;
       for (const s of ch.plan?.scenes || []) {
         const sn = normalizeArabicEntityKey(s.locationName || "");
         if (sn && (sn === normEnv || sn.includes(normEnv) || normEnv.includes(sn))) {
+          matchedInCh = true;
+          if (s.timeOfDay?.trim()) chapterTimes.push(s.timeOfDay.trim());
           chapterTextHints.push(`${s.locationName} ${s.conflict}`);
         }
       }
       for (const p of ch.panels || []) {
         if (p.environmentId === env.id) {
-          chapterTextHints.push(`${p.action} ${p.blockingAxis}`);
+          matchedInCh = true;
+          chapterTextHints.push(`${p.action} ${p.blockingAxis} ${p.lighting}`);
         }
       }
+      if (matchedInCh) chapterNumbers.push(ch.number);
     }
   }
 
-  const preset = inferSpatialArchetype(
-    env.name,
-    `${env.landmarks || ""} ${env.compassLayout || ""} ${env.materialsAndPalette || ""} ${chapterTextHints.join(" ")}`,
+  const combinedHints = `${env.landmarks || ""} ${env.compassLayout || ""} ${env.materialsAndPalette || ""} ${env.weatherAndTime || ""} ${env.lightingDefault || ""} ${chapterTextHints.join(" ")}`;
+  const preset = inferSpatialArchetype(env.name, combinedHints);
+  const recommendedMode = recommendEnvironmentSheetMode(
+    {
+      name: env.name,
+      compassLayout: overwriteAll ? preset.compassLayout : env.compassLayout || preset.compassLayout,
+      landmarks: overwriteAll ? preset.midground : env.landmarks || preset.midground,
+      movementPaths: overwriteAll ? preset.movementPaths : env.movementPaths || preset.movementPaths,
+      elevationAndScale: overwriteAll ? preset.elevationAndScale : env.elevationAndScale || preset.elevationAndScale,
+    },
+    combinedHints,
   );
+  const recommendedExtras = recommendEnvironmentExtras(env.name, combinedHints);
 
   const isGenericCompass =
     !env.compassLayout?.trim() ||
     env.compassLayout.trim() === "مدخل رئيسي أمامي وعمق معماري متدرج";
   const isGenericLandmarks =
     !env.landmarks?.trim() || env.landmarks.trim().startsWith("معالم «") || env.landmarks.trim().startsWith("معالم ");
+  const isGenericLighting =
+    !env.lightingDefault?.trim() || env.lightingDefault.trim() === "إضاءة متوسطة متباينة";
+  const isGenericWeather =
+    !env.weatherAndTime?.trim() ||
+    env.weatherAndTime.trim() === "نهار معتدل" ||
+    env.weatherAndTime.trim() === "وفق توقيت المشهد";
+  const isGenericMaterials =
+    !env.materialsAndPalette?.trim() || env.materialsAndPalette.trim() === "حدد الألوان والخامات";
+  const isGenericState =
+    !env.stateChanges?.trim() || env.stateChanges.trim() === "لا تغييرات بعد";
 
-  const nextForeground = env.spatialZones?.foreground?.trim() || preset.foreground;
-  const nextMidground = env.spatialZones?.midground?.trim() || preset.midground;
-  const nextBackground = env.spatialZones?.background?.trim() || preset.background;
+  const nextForeground = overwriteAll ? preset.foreground : env.spatialZones?.foreground?.trim() || preset.foreground;
+  const nextMidground = overwriteAll ? preset.midground : env.spatialZones?.midground?.trim() || preset.midground;
+  const nextBackground = overwriteAll ? preset.background : env.spatialZones?.background?.trim() || preset.background;
+
+  const isDarkOrNight = /ليل|منتصف الليل|عتم|ظلام|مهجور|نفق|رعب|غموض|night|midnight|dark|shadow|tunnel/.test(combinedHints.toLowerCase());
+  const defaultLighting = isDarkOrNight
+    ? "إضاءة درامية متباينة بظلال نيلية داكنة ومصادر ضوء كهرمانية خافتة وموحّدة في كل الزوايا (Rim Lighting)"
+    : "إضاءة سينمائية متوازنة موحّدة الحرارة والاتجاه عبر كل الزوايا المرجعية";
+  const defaultWeather =
+    chapterTimes[0] ||
+    (isDarkOrNight ? "ليل بارد وضباب خفيف ثابت في جميع الزوايا" : "نهار معتدل مع ضبابية عمق خفيفة موحّدة");
+  const defaultMaterials =
+    project?.styleProfile?.colorPaletteDesc?.trim() ||
+    "حجر داكن ومعدن مصقول/صدئ بلمسات نيلية وكهرمانية موحّدة";
+  const uniqueChapters = Array.from(new Set(chapterNumbers)).sort((a, b) => a - b);
+  const derivedStateChanges =
+    uniqueChapters.length > 0
+      ? `رُصد في ${uniqueChapters.length === 1 ? `الفصل ${uniqueChapters[0]}` : `الفصول ${uniqueChapters.join("، ")}`}`
+      : env.stateChanges?.trim() || "لا تغييرات مسجلة بعد";
+
+  const nextEnglishRaw = overwriteAll
+    ? preset.englishDesc
+    : env.englishDesc?.trim() || preset.englishDesc;
+  const nextEnglishClean = `${unifyEnglishLightingAndTextRules(nextEnglishRaw)}${
+    /unified lighting|single consistent/i.test(nextEnglishRaw)
+      ? ""
+      : ", single consistent weather and lighting temperature across every view, blank weathered surfaces with zero readable signage or letters"
+  }`;
 
   return {
     ...env,
-    compassLayout: isGenericCompass ? preset.compassLayout : env.compassLayout.trim(),
-    landmarks: isGenericLandmarks ? `${nextMidground}؛ ${nextBackground}` : env.landmarks.trim(),
+    compassLayout: overwriteAll || isGenericCompass ? preset.compassLayout : env.compassLayout.trim(),
+    landmarks: overwriteAll || isGenericLandmarks ? `${nextMidground}؛ ${nextBackground}` : env.landmarks.trim(),
+    lightingDefault: overwriteAll || isGenericLighting ? defaultLighting : env.lightingDefault.trim(),
+    weatherAndTime: overwriteAll || isGenericWeather ? defaultWeather : env.weatherAndTime.trim(),
+    materialsAndPalette: overwriteAll || isGenericMaterials ? defaultMaterials : env.materialsAndPalette.trim(),
+    stateChanges: overwriteAll || isGenericState ? derivedStateChanges : env.stateChanges.trim(),
     spatialZones: {
       foreground: nextForeground,
       midground: nextMidground,
       background: nextBackground,
     },
-    movementPaths: env.movementPaths?.trim() || preset.movementPaths,
-    elevationAndScale: env.elevationAndScale?.trim() || preset.elevationAndScale,
-    sheetMode: env.sheetMode || "multi-angle-sheet",
-    englishDesc: env.englishDesc?.trim() || preset.englishDesc,
+    movementPaths: overwriteAll ? preset.movementPaths : env.movementPaths?.trim() || preset.movementPaths,
+    elevationAndScale: overwriteAll ? preset.elevationAndScale : env.elevationAndScale?.trim() || preset.elevationAndScale,
+    defaultExtras: overwriteAll || !env.defaultExtras ? recommendedExtras : env.defaultExtras,
+    sheetMode: overwriteAll || !env.sheetMode ? recommendedMode.sheetMode : env.sheetMode,
+    sheetModeReason:
+      overwriteAll || !env.sheetModeReason?.trim()
+        ? recommendedMode.reason
+        : env.sheetModeReason.trim(),
+    englishDesc: nextEnglishClean,
   };
 }
 

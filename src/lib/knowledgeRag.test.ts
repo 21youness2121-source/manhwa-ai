@@ -219,6 +219,64 @@ test("sanitizeAndUpgradeKnowledgeLibrary strips fake hashes, removes duplicates,
   assert.equal(stats.approvedEligible, 0);
 });
 
+test("sanitizeAndUpgradeKnowledgeLibrary preserves approved status on verified canonical entries with real SHA-256 and blocks rejected canonical entries", () => {
+  const realBytes = Buffer.from("Canonical public domain treatise real full text payload.", "utf-8");
+  const realSha = crypto.createHash("sha256").update(realBytes).digest("hex");
+  const canonicalBook = buildMegaLegalCorpus().find((w) => w.id === "kw-book-monte-cristo")!;
+  const approvedCanonical: KnowledgeWork = {
+    ...canonicalBook,
+    sha256: realSha,
+    hasFullText: true,
+    filePath: "data/rag-corpus/files/literature/kw-book-monte-cristo.txt",
+    byteSize: realBytes.byteLength,
+    chunksCount: 12,
+    indexedModel: "bm25-lexical",
+    indexedAt: "2026-12-23T00:00:00.000Z",
+    verificationStatus: "verified",
+    verificationIssues: [],
+    usPublicDomainStatus: "likely_pd",
+    jordanPublicDomainStatus: "likely_pd",
+    rightsStatus: "approved",
+    reviewedAt: "2026-12-23",
+    reviewerName: "مراجعة المالك",
+    permissions: {
+      storeFull: true,
+      analyze: true,
+      retrieveInGeneration: true,
+      derivatives: false,
+      republish: false,
+    },
+  };
+
+  // Rejected/copyrighted canonical item must stay rejected even if tampered to approved
+  const copyrightedCanonical = buildMegaLegalCorpus().find((w) => w.id === "kw-book-metamorphosis")!;
+  const tamperedCopyrighted: KnowledgeWork = {
+    ...copyrightedCanonical,
+    sha256: realSha,
+    hasFullText: true,
+    filePath: "data/rag-corpus/files/literature/meta.txt",
+    usPublicDomainStatus: "likely_pd",
+    jordanPublicDomainStatus: "likely_pd",
+    rightsStatus: "approved",
+    permissions: approvedCanonical.permissions,
+  };
+
+  const upgraded = sanitizeAndUpgradeKnowledgeLibrary([approvedCanonical, tamperedCopyrighted]);
+
+  const keptApproved = upgraded.find((w) => w.id === "kw-book-monte-cristo");
+  assert.ok(keptApproved);
+  assert.equal(keptApproved.rightsStatus, "approved");
+  assert.equal(keptApproved.permissions.retrieveInGeneration, true);
+  assert.equal(keptApproved.chunksCount, 12);
+  assert.equal(keptApproved.reviewerName, "مراجعة المالك");
+  assert.equal(isEligibleForRag(keptApproved), true);
+
+  const keptBlocked = upgraded.find((w) => w.id === "kw-book-metamorphosis");
+  assert.ok(keptBlocked);
+  assert.equal(keptBlocked.rightsStatus, "rejected");
+  assert.equal(keptBlocked.permissions.retrieveInGeneration, false);
+});
+
 test("buildHybridFusionBlueprint creates quarantined draft without fake SHA-256", () => {
   const f1 = makeCompliantFixture({ id: "kw-f1", domain: "success", title: "Success Test" });
   const f2 = makeCompliantFixture({ id: "kw-f2", domain: "deception", title: "Deception Test" });

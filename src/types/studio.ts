@@ -116,6 +116,17 @@ export interface EnvironmentSpatialZones {
   background: string;
 }
 
+export type EnvironmentAngleKey = "establishing" | "reverse" | "depth";
+
+export type EnvironmentAngleChoice = "auto" | EnvironmentAngleKey;
+
+export interface EnvironmentReferenceAngles {
+  establishing?: string | null;
+  reverse?: string | null;
+  depth?: string | null;
+  splitAt?: string;
+}
+
 export interface EnvironmentEntry {
   id: string;
   name: string;
@@ -130,9 +141,11 @@ export interface EnvironmentEntry {
   movementPaths?: string;
   elevationAndScale?: string;
   sheetMode?: "single-establishing" | "multi-angle-sheet";
+  sheetModeReason?: string;
   englishDesc?: string;
   defaultExtras?: BackgroundExtras;
   referenceUrl: string | null;
+  referenceAngles?: EnvironmentReferenceAngles;
 }
 
 export interface ShotMotionRule {
@@ -292,6 +305,9 @@ export interface StoryboardPanel {
   backgroundExtras?: BackgroundExtras;
   outfitWearCondition?: OutfitWearCondition;
   scientificPrinciple?: string;
+  environmentAngle?: EnvironmentAngleChoice;
+  poseDirective?: string;
+  handAndPropAction?: string;
   referenceModeUsed?: "multimodal-ref" | "multi-ref-edit" | "ipadapter" | "image-edit" | "prompt-fallback" | "text-only";
   referenceCountUsed?: number;
   identityLockKept?: boolean;

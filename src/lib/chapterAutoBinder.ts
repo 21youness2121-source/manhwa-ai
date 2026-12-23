@@ -352,6 +352,39 @@ export function compileCharacterSheetPrompt(
   return { prompt, compactPrompt, negativePrompt, size: "1536x1024", aspectRatio: "16:9", layout };
 }
 
+export function resolveEnvironmentAngleForPanel(
+  shotType?: string,
+  cameraAngle?: string,
+  blockingAxis?: string,
+  action?: string,
+  explicitOverride?: "auto" | "establishing" | "reverse" | "depth",
+): "establishing" | "reverse" | "depth" {
+  if (
+    explicitOverride === "establishing" ||
+    explicitOverride === "reverse" ||
+    explicitOverride === "depth"
+  ) {
+    return explicitOverride;
+  }
+  const shotAndAngle = `${shotType || ""} ${cameraAngle || ""}`.toLowerCase();
+  const norm = `${shotAndAngle} ${blockingAxis || ""} ${action || ""}`.toLowerCase();
+  // Explicit reverse / OTS framing always wins
+  if (/خلف|ظهر|من الخلف|عكسي|فوق الكتف|over[-_\s]?(?:the[-_\s]?)?shoulder|\bots\b|reverse|rear|from behind|counter[-_\s]?shot/.test(shotAndAngle)) {
+    return "reverse";
+  }
+  // Explicit establishing shot should stay on the establishing view even if the character enters
+  if (/تأسيس|تاسيس|establishing|extreme wide|master shot/.test(shotAndAngle)) {
+    return "establishing";
+  }
+  if (/خلف|ظهر|من الخلف|عكسي|فوق الكتف|بوابه|بوابة|مخرج|مدخل|دخول|خروج|over[-_\s]?(?:the[-_\s]?)?shoulder|\bots\b|reverse|rear|from behind|gate|doorway|exit|entrance|counter[-_\s]?shot/.test(norm)) {
+    return "reverse";
+  }
+  if (/علوي|منخفض|عمق|مسار|نفق|جسر|سلم|سلالم|مطارده|مطاردة|اندفاع|سقوط|قفز|سقف|سكة|سكة حديد|high[-_\s]?angle|low[-_\s]?angle|bird|top[-_\s]?down|dutch|tilt|chase|tunnel|bridge|overpass|track|rail|depth|vertical|sprint|dash/.test(norm)) {
+    return "depth";
+  }
+  return "establishing";
+}
+
 /**
  * Builds a clean architectural/location reference sheet prompt locked to StyleProfile
  * and project ethics guardrails (zero people/text so it serves purely as background continuity).
@@ -376,29 +409,32 @@ export function compileEnvironmentSheetPrompt(
   const bg = env.spatialZones?.background || "deep background exits and skyline haze";
   const paths = env.movementPaths || "clear main entrance corridor and secondary exit path";
   const scale = env.elevationAndScale || "tiered architectural elevation and realistic ceiling scale";
+  const unifiedWeather = env.weatherAndTime || "single consistent atmospheric condition";
+  const unifiedLighting = env.lightingDefault || "single consistent dramatic rim lighting temperature";
 
   const prompt = isMultiAngle
     ? [
-        `Wide 16:9 dark-fantasy anime cel-shaded architectural LOCATION TURNAROUND REFERENCE SHEET (3 clean borderless zones on one sheet: primary wide establishing angle on left 60%, opposite 180-degree reverse angle & exit corridor top-right, elevated spatial depth view bottom-right; ZERO people, ZERO text labels).`,
+        `Wide 16:9 dark-fantasy anime cel-shaded architectural LOCATION TURNAROUND REFERENCE SHEET composed as 3 cleanly separated borderless views with thin pure white (#FFFFFF) spacing ONLY: LEFT 56% = primary wide establishing angle; TOP-RIGHT = 180-degree opposite reverse angle facing the entrance/exit; BOTTOM-RIGHT = dramatic spatial depth view along the main corridor or elevated axis. ZERO people, ZERO text, ZERO labels, ZERO signs, ZERO readable letters or numbers anywhere.`,
         `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
         `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
-        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear directional axes"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors/Movement Paths: ${paths}; Scale/Elevation: ${scale}; Lighting: ${env.lightingDefault || "dramatic rim light"}; Atmosphere: ${env.weatherAndTime || "atmospheric mist"}.`,
-        `CONSISTENCY: Maintain identical stone textures, lantern spacing, wall arches, and directional landmarks across all three camera angles, crisp tapered ink lineart, hard-edge two-tone cel shadows.`,
+        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear directional axes"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors/Movement Paths: ${paths}; Scale/Elevation: ${scale}.`,
+        `UNIFIED LIGHTING & WEATHER LOCK (MANDATORY): ALL THREE camera views MUST depict the EXACT SAME moment, weather (${unifiedWeather}), and lighting temperature/direction (${unifiedLighting}). NEVER show storm lightning in one angle if the other angles are calm mist or indoor shadows. Keep every wall plaque, sign, display board, and door plate completely BLANK or weathered without letters/digits.`,
+        `CONSISTENCY: Identical stone textures, fixture spacing, pillar geometry, rust patterns, and color palette across all three angles; crisp tapered ink lineart, hard-edge two-tone cel shadows, no thick black comic frame strokes.`,
         ...(guardrailPositive ? [guardrailPositive] : []),
       ].join("\n")
     : [
-        `Wide 16:9 dark-fantasy anime cel-shaded architectural environment concept art (empty location, zero people, borderless full-bleed illustration).`,
+        `Wide 16:9 dark-fantasy anime cel-shaded architectural environment concept art (empty location, zero people, zero text, borderless full-bleed illustration).`,
         `ARCHITECTURAL VISUAL SPEC: ${richVisualCue}.`,
         `STYLE: ${project.styleProfile.lineworkAndTone}. Palette: ${project.styleProfile.colorPaletteDesc}.`,
-        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear foreground-to-horizon axis"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors: ${paths}; Scale: ${scale}; Lighting: ${env.lightingDefault || "dramatic rim light"}; Atmosphere: ${env.weatherAndTime || "atmospheric mist"}; Materials: ${env.materialsAndPalette || project.styleProfile.colorPaletteDesc}.`,
-        `COMPOSITION: Distinct foreground rubble/floor, midground focal architecture, deep atmospheric background exits, crisp tapered ink lineart, hard-edge two-tone shadows.`,
+        `SPATIAL ZONES & COMPASS: ${env.name} [${env.versionTag}] — Compass/Entrances: ${env.compassLayout || "clear foreground-to-horizon axis"}; Foreground: ${fg}; Midground: ${mg}; Background: ${bg}; Corridors: ${paths}; Scale: ${scale}; Lighting: ${unifiedLighting}; Atmosphere: ${unifiedWeather}; Materials: ${env.materialsAndPalette || project.styleProfile.colorPaletteDesc}.`,
+        `COMPOSITION: Distinct foreground rubble/floor, midground focal architecture, deep atmospheric background exits, crisp tapered ink lineart, hard-edge two-tone shadows, completely blank weathered signage without any letters or numbers.`,
         ...(guardrailPositive ? [guardrailPositive] : []),
       ].join("\n");
 
   const negativePrompt = [
     project.styleProfile.negativeGlobal,
     guardrailNegative,
-    "people, characters, crowd, faces, blurry background, 3d cgi render, photo, text, labels, compass letters, watermark, signature, speech bubbles",
+    "people, characters, crowd, silhouettes, faces, blurry background, 3d cgi render, photo, text, letters, gibberish text, words, signage text, door plaque letters, clock numbers gibberish, numbers, labels, compass letters, arrows, watermark, signature, speech bubbles, inconsistent weather between panels, lightning mismatch, mismatched lighting temperature, thick black panel frames",
   ]
     .filter(Boolean)
     .join(", ");

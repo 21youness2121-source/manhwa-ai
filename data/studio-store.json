@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-22T21:28:06.549Z",
+  "updatedAt": "2026-12-23T13:00:35.115Z",
   "projects": [
     {
       "id": "proj-ash-observatory",
@@ -16993,8 +16993,8 @@
       "activeModelProfileId": "prof-gemini-studio",
       "selectedTextProviderId": "gemini-server",
       "selectedTextModel": "gemini-helium",
-      "selectedImageProviderId": "cloudflare-ai",
-      "selectedImageModel": "@cf/black-forest-labs/flux-2-klein-4b",
+      "selectedImageProviderId": "gemini-image",
+      "selectedImageModel": "gemini-3.1-flash-lite-image",
       "modelProfiles": [
         {
           "id": "prof-gemini-studio",
@@ -17051,6 +17051,237 @@
       ],
       "knowledgeLibrary": [
         {
+          "id": "kw-fusion-1798026916348-161",
+          "title": "رقصة الوهم الحركي — إيقاع المطاردة الذي يخفي الهدف الحقيقي",
+          "creator": "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
+          "yearAndOrigin": "قسم هجين داخلي (خداع × حركة)",
+          "publicationYear": "2026-12-23",
+          "language": "ar",
+          "sourceUrl": "",
+          "licenseName": "محتوى داخلي مبتكر — مختبر الدمج (سِفر)",
+          "licenseUrl": "",
+          "assetType": "fusion",
+          "domain": "fusion",
+          "collection": "action",
+          "originType": "internal_authored",
+          "sourceKind": "fusion",
+          "tags": [
+            "fusion",
+            "هجين",
+            "قسم جديد",
+            "محتوى داخلي",
+            "deception",
+            "motion",
+            "خداع",
+            "حركة"
+          ],
+          "autoDiscovered": false,
+          "rightsStatus": "pending",
+          "permissions": {
+            "storeFull": false,
+            "analyze": false,
+            "retrieveInGeneration": false,
+            "derivatives": false,
+            "republish": false
+          },
+          "attributionNotice": "قسم هجين داخلي من مختبر الدمج (مستلهم بنيويًا من: The Adventures of Sherlock Holmes — Arthur Conan Doyle + إخراج القتال وتصميم الحركة والزخم الفيزيائي في المانهوا). يخضع للبصمة والمراجعة والتقييم قبل الاعتماد.",
+          "sha256": "376e1a89edcb36f3feafab989e6ccac9fcee8978a5312ea75310180566c501ce",
+          "hasFullText": true,
+          "usPublicDomainStatus": "n_a",
+          "jordanPublicDomainStatus": "n_a",
+          "verificationStatus": "verified",
+          "verificationIssues": [
+            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
+          ],
+          "imageDataUrl": null,
+          "excerptOrNotes": "【قانون القسم الهجين】 المطاردة الصاخبة عبر الأسطح والممرات ليست إلا تمويهًا بصريًا؛ الزخم الكامل للّقطات السريعة يصرف انتباه الخصم والقارئ عن التسليم الصغير أو الرسالة التي مرّت في الخلفية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 رمادي فحمي × كهرماني/ناري حاد مع ظلال باردة\n【خطاف فصل جاهز】 طار ثلاثة فرسان خلف العباءة الحمراء في السماء... بينما كان الحارس يعبر البوابة بهدوء حاملًا الخريطة الحقيقية.\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «خداع × حركة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
+          "fusionMeta": {
+            "sourceWorkIds": [
+              "pg-1661-sherlock-holmes",
+              "rag-action-choreography"
+            ],
+            "sourceTitles": [
+              "The Adventures of Sherlock Holmes — Arthur Conan Doyle",
+              "إخراج القتال وتصميم الحركة والزخم الفيزيائي في المانهوا"
+            ],
+            "domainLabels": [
+              "خداع",
+              "حركة"
+            ],
+            "novelRule": "المطاردة الصاخبة عبر الأسطح والممرات ليست إلا تمويهًا بصريًا؛ الزخم الكامل للّقطات السريعة يصرف انتباه الخصم والقارئ عن التسليم الصغير أو الرسالة التي مرّت في الخلفية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.",
+            "lightingRule": "إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.",
+            "chapterHook": "طار ثلاثة فرسان خلف العباءة الحمراء في السماء... بينما كان الحارس يعبر البوابة بهدوء حاملًا الخريطة الحقيقية.",
+            "visualSequence": [
+              "النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة.",
+              "النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «خداع × حركة» على يد الشخصية أو الأداة أو الدليل المادي.",
+              "النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية."
+            ],
+            "paletteMood": "رمادي فحمي × كهرماني/ناري حاد مع ظلال باردة"
+          },
+          "reviewedAt": "-",
+          "reviewerName": "-",
+          "revokedAt": null,
+          "filePath": "data/rag-corpus/files/action/kw-fusion-1798026916348-161-376e1a89edcb.txt",
+          "byteSize": 2197,
+          "chunksCount": 1,
+          "indexedModel": "bm25-lexical",
+          "indexedAt": "2026-12-23T11:55:30.915Z"
+        },
+        {
+          "id": "kw-fusion-1798026911420-17",
+          "title": "مسرح الظلال الكاذبة — استخدام الضوء كأداة خداع وحرب نفسية",
+          "creator": "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
+          "yearAndOrigin": "قسم هجين داخلي (حرفة × إضاءة)",
+          "publicationYear": "2026-12-23",
+          "language": "ar",
+          "sourceUrl": "",
+          "licenseName": "محتوى داخلي مبتكر — مختبر الدمج (سِفر)",
+          "licenseUrl": "",
+          "assetType": "fusion",
+          "domain": "fusion",
+          "collection": "color_light",
+          "originType": "internal_authored",
+          "sourceKind": "fusion",
+          "tags": [
+            "fusion",
+            "هجين",
+            "قسم جديد",
+            "محتوى داخلي",
+            "craft",
+            "lighting",
+            "حرفة",
+            "إضاءة"
+          ],
+          "autoDiscovered": false,
+          "rightsStatus": "pending",
+          "permissions": {
+            "storeFull": false,
+            "analyze": false,
+            "retrieveInGeneration": false,
+            "derivatives": false,
+            "republish": false
+          },
+          "attributionNotice": "قسم هجين داخلي من مختبر الدمج (مستلهم بنيويًا من: The Poetics of Aristotle (tr. S. H. Butcher) + A Color Notation (Hue, Value & Chroma) — A. H. Munsell). يخضع للبصمة والمراجعة والتقييم قبل الاعتماد.",
+          "sha256": "fb6752c31f3504e0719b5304579eadae6744270adb965480dc07fc4019868047",
+          "hasFullText": true,
+          "usPublicDomainStatus": "n_a",
+          "jordanPublicDomainStatus": "n_a",
+          "verificationStatus": "verified",
+          "verificationIssues": [
+            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
+          ],
+          "imageDataUrl": null,
+          "excerptOrNotes": "【قانون القسم الهجين】 كل مصدر ضوء في المشهد يُستعمل كشاهد غير موثوق: ظل متأخر عن صاحبه، انعكاس عدسة يكشف فخًا خارج الكادر، أو شمعة تُطفأ لحظة واحدة لتبديل الحقائق وإرباك الخصم نفسيًا قبل الصدام. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 كياروسكورو قرمزي × رمادي ضبابي بارد\n【خطاف فصل جاهز】 الابتسامة على وجهه كانت واضحة في ضوء الفانوس... لكن الظلّ خلفه على الحائط كان يرفع خنجرًا بالفعل.\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «حرفة × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
+          "fusionMeta": {
+            "sourceWorkIds": [
+              "pg-1974-aristotle-poetics",
+              "pg-26054-munsell-color"
+            ],
+            "sourceTitles": [
+              "The Poetics of Aristotle (tr. S. H. Butcher)",
+              "A Color Notation (Hue, Value & Chroma) — A. H. Munsell"
+            ],
+            "domainLabels": [
+              "حرفة",
+              "إضاءة"
+            ],
+            "novelRule": "كل مصدر ضوء في المشهد يُستعمل كشاهد غير موثوق: ظل متأخر عن صاحبه، انعكاس عدسة يكشف فخًا خارج الكادر، أو شمعة تُطفأ لحظة واحدة لتبديل الحقائق وإرباك الخصم نفسيًا قبل الصدام. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.",
+            "lightingRule": "إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.",
+            "chapterHook": "الابتسامة على وجهه كانت واضحة في ضوء الفانوس... لكن الظلّ خلفه على الحائط كان يرفع خنجرًا بالفعل.",
+            "visualSequence": [
+              "النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة.",
+              "النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «حرفة × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي.",
+              "النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية."
+            ],
+            "paletteMood": "كياروسكورو قرمزي × رمادي ضبابي بارد"
+          },
+          "reviewedAt": "-",
+          "reviewerName": "-",
+          "revokedAt": null,
+          "filePath": "data/rag-corpus/files/color_light/kw-fusion-1798026911420-17-fb6752c31f35.txt",
+          "byteSize": 2107,
+          "chunksCount": 1,
+          "indexedModel": "bm25-lexical",
+          "indexedAt": "2026-12-23T11:55:25.264Z"
+        },
+        {
+          "id": "kw-fusion-1798026905245-97",
+          "title": "مبارزة الديون — كل ضربة تُدفع من ثروة الخصم أو عقده",
+          "creator": "مختبر الدمج الإبداعي — سِفر (تأليفك الداخلي)",
+          "yearAndOrigin": "قسم هجين داخلي (قتال × إضاءة)",
+          "publicationYear": "2026-12-23",
+          "language": "ar",
+          "sourceUrl": "",
+          "licenseName": "محتوى داخلي مبتكر — مختبر الدمج (سِفر)",
+          "licenseUrl": "",
+          "assetType": "fusion",
+          "domain": "fusion",
+          "collection": "color_light",
+          "originType": "internal_authored",
+          "sourceKind": "fusion",
+          "tags": [
+            "fusion",
+            "هجين",
+            "قسم جديد",
+            "محتوى داخلي",
+            "combat",
+            "lighting",
+            "قتال",
+            "إضاءة"
+          ],
+          "autoDiscovered": false,
+          "rightsStatus": "pending",
+          "permissions": {
+            "storeFull": false,
+            "analyze": false,
+            "retrieveInGeneration": false,
+            "derivatives": false,
+            "republish": false
+          },
+          "attributionNotice": "قسم هجين داخلي من مختبر الدمج (مستلهم بنيويًا من: The Art of War (tr. Lionel Giles) — Sunzi + نظرية الألوان والتباين القيمي Notan وتنويع ألوان طاقم الشخصيات). يخضع للبصمة والمراجعة والتقييم قبل الاعتماد.",
+          "sha256": "f6b535529e9ae06e594d41c18ee73f7f8c7864c22c42d9c55524963d38d9376c",
+          "hasFullText": true,
+          "usPublicDomainStatus": "n_a",
+          "jordanPublicDomainStatus": "n_a",
+          "verificationStatus": "verified",
+          "verificationIssues": [
+            "اجتاز فحص التشابه بنجاح (0 نسخ حرفي) — بانتظار المراجعة والاعتماد اليدوي في فاحص RAG"
+          ],
+          "imageDataUrl": null,
+          "excerptOrNotes": "【قانون القسم الهجين】 في هذا القسم الهجين، لا ينتصر المقاتل بقوة النصل وحدها؛ كل مهارة قتالية أو درع أو دواء مرتبط برصيد مالي أو دين مُسجّل في دفتر النقابة، واستنزاف سلاح الخصم أو كسر سلسلة إمداده يُعد ضربة قاضية اقتصادية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.\n【إضاءة وتكوين】 إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.\n【لوحة الألوان】 كياروسكورو قرمزي × رمادي ضبابي بارد\n【خطاف فصل جاهز】 قبل أن يرفع السيف، ألقى صكّ دينٍ مختوم بالرصاص على طاولة القتال: «أمامك ثلاث ضربات... بعدها تصبح قلعتك ملكًا للبنك.»\n【تتابع 3 لقطات】 النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة. | النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «قتال × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي. | النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية.",
+          "fusionMeta": {
+            "sourceWorkIds": [
+              "pg-132-sunzi-art-of-war",
+              "rag-color-notan-cast"
+            ],
+            "sourceTitles": [
+              "The Art of War (tr. Lionel Giles) — Sunzi",
+              "نظرية الألوان والتباين القيمي Notan وتنويع ألوان طاقم الشخصيات"
+            ],
+            "domainLabels": [
+              "قتال",
+              "إضاءة"
+            ],
+            "novelRule": "في هذا القسم الهجين، لا ينتصر المقاتل بقوة النصل وحدها؛ كل مهارة قتالية أو درع أو دواء مرتبط برصيد مالي أو دين مُسجّل في دفتر النقابة، واستنزاف سلاح الخصم أو كسر سلسلة إمداده يُعد ضربة قاضية اقتصادية. تركيز المشروع: ابتكار مزيج غير متوقع يجمع بين مجالين متباعدين.",
+            "lightingRule": "إضاءة درامية متباينة (ظلال باردة عميقة مقابل حافة ضوء دافئة أو قمرية) تعكس تصاعد الرهان من لوحة إلى أخرى.",
+            "chapterHook": "قبل أن يرفع السيف، ألقى صكّ دينٍ مختوم بالرصاص على طاولة القتال: «أمامك ثلاث ضربات... بعدها تصبح قلعتك ملكًا للبنك.»",
+            "visualSequence": [
+              "النبضة 1 (تأسيس هجين): لقطة واسعة مستلهمة من «المرجع البصري» تُثبّت المقياس ومصدر الخطر الرئيسي مع مساحة هادئة أعلى الكادر للفقاعة.",
+              "النبضة 2 (تفعيل القانون): لقطة متوسطة تكشف أثر قاعدة «قتال × إضاءة» على يد الشخصية أو الأداة أو الدليل المادي.",
+              "النبضة 3 (انقلاب صامت / خطاف): لقطة مقربة للعيون أو الظل المتباين تكشف حقيقة تغيّر حسابات الخصم، ثم فراغ درامي يقود إلى الفصل أو الصفحة التالية."
+            ],
+            "paletteMood": "كياروسكورو قرمزي × رمادي ضبابي بارد"
+          },
+          "reviewedAt": "-",
+          "reviewerName": "-",
+          "revokedAt": null,
+          "filePath": "data/rag-corpus/files/color_light/kw-fusion-1798026905245-97-f6b535529e9a.txt",
+          "byteSize": 2233,
+          "chunksCount": 1,
+          "indexedModel": "bm25-lexical",
+          "indexedAt": "2026-12-23T11:55:20.195Z"
+        },
+        {
           "id": "pg-14264-speed-drawing",
           "title": "The Practice and Science of Drawing — Harold Speed",
           "creator": "Harold Speed (1873–1957)",
@@ -17064,11 +17295,11 @@
           "domain": "page_templates",
           "collection": "drawing",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17082,16 +17313,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 208,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:57.979Z",
+          "indexedAt": "2026-12-22T21:26:57.834Z",
           "originalRightsNote": "الأصل: تأليف Harold Speed (1873–1957)، نُشر 1913 — منتهي الحماية في أمريكا (قبل 1931) وفي الأردن (وفاة 1957 + 50 عامًا = 2007).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: يُخزَّن ملف النص فقط (.txt) بدون ملفات لوحات مصوّرة؛ ورسومات المؤلف نفسه (توفي 1957) منتهية الحماية أيضًا.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17105,8 +17334,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "THE PRACTICE & SCIENCE OF DRAWING BY HAROLD SPEED Associé de la Société Nationale des Beaux-Arts, Paris; Member of the Royal Society of Portrait Painters, &c. * * * * * With 93 Illustrations & Diagrams * * * * * LONDON SEELEY, SERVICE & CO. LIMITED 38 GREAT RU...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1873–1957 (توفي 1957)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17125,11 +17354,11 @@
           "domain": "page_templates",
           "collection": "drawing",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17143,16 +17372,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 113,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:58.795Z",
+          "indexedAt": "2026-12-22T21:26:58.712Z",
           "originalRightsNote": "الأصل: تأليف George Adolphus Storey (1834–1919)، طبعة 1910 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1919 + 50 = 1969).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: يُخزَّن ملف النص فقط (.txt) بدون رسوم توضيحية؛ ورسومات المؤلف (توفي 1919) ملك عام كذلك.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17165,8 +17392,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "E-text prepared by Louise Hope, Suzanne Lybarger, Jonathan Ingram, and the Project Gutenberg Online Distributed Proofreading Team (https://www.pgdp.net/c/) Note: Project Gutenberg also has an HTML version of this file which includes the original 328 explanator...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1834–1919 (توفي 1919)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17185,11 +17412,11 @@
           "domain": "lighting",
           "collection": "color_light",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17203,16 +17430,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 59,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:58.870Z",
+          "indexedAt": "2026-12-22T21:26:58.831Z",
           "originalRightsNote": "الأصل: تأليف Arthur Wesley Dow (1857–1922)، الطبعة التاسعة 1914 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1922 + 50 = 1972).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: يُخزَّن ملف النص فقط (.txt) بدون صور مرفقة؛ وتخطيطات المؤلف (توفي 1922) ملك عام.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17225,8 +17450,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "Composition A series of exercises in art structure for the use of students and teachers By Arthur Wesley Dow Professor of Fine Arts in Teachers College, Columbia University New York City Formerly Instructor in Art at the Pratt Institute Author of Theory and Pr...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1857–1922 (توفي 1922)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17245,11 +17470,11 @@
           "domain": "lighting",
           "collection": "color_light",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17263,16 +17488,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 73,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:59.538Z",
+          "indexedAt": "2026-12-22T21:26:59.492Z",
           "originalRightsNote": "الأصل: تأليف Albert Henry Munsell (1858–1918)، طبعة 1905/1907 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1918 + 50 = 1968).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: يُخزَّن ملف النص فقط (.txt) بدون مخططات لونية مصوّرة؛ وأعمال المؤلف (توفي 1918) ملك عام.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17286,8 +17509,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "Produced by Louise Hope, K.D. Thornton and the Online Distributed Proofreading Team at http://www.pgdp.net [This text uses utf-8 (unicode) file encoding. If the apostrophes and quotation marks in this paragraph appear as garbage, make sure your text reader's \"...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1858–1918 (توفي 1918)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17306,11 +17529,11 @@
           "domain": "combat",
           "collection": "action",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17324,16 +17547,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 49,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:59.630Z",
+          "indexedAt": "2026-12-22T21:26:59.582Z",
           "originalRightsNote": "الأصل: تأليف J. M. Waite (توفي 1884)، نُشر في حياته قبل 1884 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1884 + 50 = 1934).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: ملف النص فقط (.txt) محفوظ بدون الرسوم الـ34 المطبوعة؛ وأي رسوم من طبعة ما قبل 1884 ملك عام.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17349,8 +17570,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "LESSONS in SABRE, SINGLESTICK, &c. [Illustration] LESSONS in SABRE, SINGLESTICK, SABRE & BAYONET, and SWORD FEATS; or, HOW TO USE A CUT-AND-THRUST SWORD. WITH 34 ILLUSTRATIONS REPRESENTING THE DIFFERENT POSITIONS. BY J. M. WAITE, PROFESSOR OF FENCING, LATE 2ND...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1820?–1884 (توفي 1884)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17369,11 +17590,11 @@
           "domain": "combat",
           "collection": "action",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17387,16 +17608,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 144,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:26:59.763Z",
+          "indexedAt": "2026-12-22T21:26:59.681Z",
           "originalRightsNote": "الأصل: نص صيني قديم لسون تزو (القرن 6 ق.م) — ملك عام عالميًا في كل الدول.",
           "translationRightsNote": "الترجمة والحواشي: ترجمة Lionel Giles (1875–1958) المنشورة سنة 1910 — منتهية الحماية في أمريكا (قبل 1931) وفي الأردن (وفاة 1958 + 50 = 2008).",
           "illustrationRightsNote": "الرسومات: نصي بالكامل بدون رسومات.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17410,8 +17629,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "Sun Tzŭ on The Art of War THE OLDEST MILITARY TREATISE IN THE WORLD Translated from the Chinese with Introduction and Critical Notes BY LIONEL GILES, M.A. Assistant in the Department of Oriental Printed Books and MSS. in the British Museum 1910 To my brother C...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "القرن السادس قبل الميلاد",
           "translator": "Lionel Giles (1875–1958)"
@@ -17430,11 +17649,11 @@
           "domain": "craft",
           "collection": "story",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17448,16 +17667,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 282,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:27:00.697Z",
+          "indexedAt": "2026-12-22T21:27:00.592Z",
           "originalRightsNote": "الأصل: تأليف William Archer (1856–1924)، طبعة 1912 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1924 + 50 = 1974).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: نصي بالكامل بدون رسومات.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17472,8 +17689,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "PLAY-MAKING _A Manual of Craftsmanship_ by William Archer 1912 PREFATORY NOTE This book is, to all intents and purposes, entirely new. No considerable portion of it has already appeared, although here and there short passages and phrases from articles of bygon...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1856–1924 (توفي 1924)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17492,11 +17709,11 @@
           "domain": "craft",
           "collection": "story",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17510,16 +17727,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 42,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:27:00.819Z",
+          "indexedAt": "2026-12-22T21:27:00.775Z",
           "originalRightsNote": "الأصل: أرسطو (385–323 ق.م) — ملك عام عالميًا.",
           "translationRightsNote": "الترجمة: ترجمة Samuel Henry Butcher (1850–1910) — ملك عام في أمريكا والأردن (وفاة المترجم 1910 + 50 = 1960).",
           "illustrationRightsNote": "الرسومات: نصي بالكامل بدون رسومات.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17533,8 +17748,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "Produced by An Anonymous Volunteer THE POETICS OF ARISTOTLE By Aristotle A Translation By S. H. Butcher [Transcriber's Annotations and Conventions: the translator left intact some Greek words to illustrate a specific point of the original discourse. In this tr...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "385–323 ق.م",
           "translator": "S. H. Butcher (1850–1910)"
@@ -17553,11 +17768,11 @@
           "domain": "deception",
           "collection": "literature",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17571,16 +17786,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 263,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:27:01.807Z",
+          "indexedAt": "2026-12-22T21:27:01.658Z",
           "originalRightsNote": "الأصل: تأليف Arthur Conan Doyle (1859–1930)، نُشر 1892 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1930 + 50 = 1980).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي؛ نسخة #1661 غير المصوّرة).",
           "illustrationRightsNote": "الرسومات: نصي بالكامل بدون رسومات.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17593,8 +17806,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "The Adventures of Sherlock Holmes by Arthur Conan Doyle Contents I. A Scandal in Bohemia II. The Red-Headed League III. A Case of Identity IV. The Boscombe Valley Mystery V. The Five Orange Pips VI. The Man with the Twisted Lip VII. The Adventure of the Blue C...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1859–1930 (توفي 1930)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17613,11 +17826,11 @@
           "domain": "horror",
           "collection": "literature",
           "originType": "external_source",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17631,16 +17844,14 @@
           "extractionMethod": "utf8_text",
           "chunksCount": 69,
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T21:27:02.553Z",
+          "indexedAt": "2026-12-22T21:27:02.482Z",
           "originalRightsNote": "الأصل: تأليف Robert Louis Stevenson (1850–1894)، نُشر 1886 — ملك عام في أمريكا (قبل 1931) والأردن (وفاة 1894 + 50 = 1944).",
           "translationRightsNote": "الترجمة: لا توجد ترجمة (النص الإنجليزي الأصلي).",
           "illustrationRightsNote": "الرسومات: نصي بالكامل بدون رسومات.",
           "usPublicDomainStatus": "likely_pd",
           "jordanPublicDomainStatus": "likely_pd",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "gutendex",
           "tags": [
@@ -17654,8 +17865,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "The Strange Case Of Dr. Jekyll And Mr. Hyde by Robert Louis Stevenson Contents STORY OF THE DOOR SEARCH FOR MR. HYDE DR. JEKYLL WAS QUITE AT EASE THE CAREW MURDER CASE INCIDENT OF THE LETTER INCIDENT OF DR. LANYON INCIDENT AT THE WINDOW THE LAST NIGHT DR. LANY...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "authorDeathYear": "1850–1894 (توفي 1894)",
           "translator": "لا يوجد (النص الإنجليزي الأصلي)"
@@ -17673,11 +17884,11 @@
           "domain": "page_templates",
           "collection": "drawing",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17690,16 +17901,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.432Z",
+          "indexedAt": "2026-12-22T20:38:58.421Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي مع مصطلحات فنية قياسية.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -17713,8 +17922,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# مبادئ التشريح والنسب وتمييز الذكر والأنثى في المانهوا ## نسب الرأس والجسم وزوايا ورقة الدوران الأربع في تصميم الشخصيات الحديثة بأسلوب المانهوا والأنمي، يبدأ الاتساق البصري من تثبيت عدد الرؤوس القياسي لكل شخصية داخل ورقة الدوران الأربع (Turnaround): الواجهة ا...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -17731,11 +17940,11 @@
           "domain": "page_templates",
           "collection": "drawing",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17748,16 +17957,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.440Z",
+          "indexedAt": "2026-12-22T20:38:58.435Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -17771,8 +17978,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# المنظور والتكوين الهندسي وقوالب الصفحات العمودية ## قواعد المنظور ونقاط التلاشي وخط الأفق تعتمد مصداقية اللوحة المعمارية على اختيار خط أفق واضح (Horizon Line) قبل رسم الشخصيات. في اللقطات الهادئة والحوارية، يوضع خط الأفق بمستوى عيون الشخصيات ليشعر القارئ بأن...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -17789,11 +17996,11 @@
           "domain": "lighting",
           "collection": "color_light",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17806,16 +18013,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.443Z",
+          "indexedAt": "2026-12-22T20:38:58.442Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -17829,8 +18034,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# نظرية الألوان والتباين القيمي Notan وتنويع ألوان الطاقم ## التباين القيمي Notan قبل اختيار الألوان أقوى لوحة مانهوا هي التي تنجح أولًا بالأبيض والأسود قبل إضافة أي لون. يقوم مبدأ نوتان (Notan) على توزيع الكتل الفاتحة والداكنة بوضوح بحيث ينفصل بطل المشهد فورً...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -17847,11 +18052,11 @@
           "domain": "lighting",
           "collection": "color_light",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17864,16 +18069,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.447Z",
+          "indexedAt": "2026-12-22T20:38:58.446Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -17887,8 +18090,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# الإضاءة السينمائية والضوء الحافي في القصص المصورة ## اختيار مصدر ضوء رئيسي واتجاه ثابت عبر المشهد استمرارية الإضاءة لا تقل أهمية عن استمرارية الوجه والزي. قبل توليد لوحات أي مشهد، حدّد اتجاه مصدر الضوء الأساسي (Key Light) وحرارته اللونية (مثل مصباح شارع كهرم...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -17905,11 +18108,11 @@
           "domain": "motion",
           "collection": "action",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17930,9 +18133,7 @@
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -17946,8 +18147,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# إخراج القتال وتصميم الحركة والزخم الفيزيائي ## ثلاثية الحركة المقنعة: الاستباق والاصطدام والمتابعة الضربة القتالية لا تبدو قوية في لوحة واحدة معزولة؛ قوتها تأتي من بناء ثلاث مراحل مترابطة عبر لوحتين أو ثلاث: أولًا: الاستباق (Anticipation). التواء الجذع للخلف...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null
         },
         {
@@ -17963,11 +18164,11 @@
           "domain": "motion",
           "collection": "action",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -17988,9 +18189,7 @@
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -18004,8 +18203,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# استمرارية اللوحات ومحور الـ180 درجة وإيقاع الفواصل ## قاعدة محور الـ180 درجة وتطابق اتجاه النظرات ارسم خطًا وهميًا يصل بين الشخصيتين المتواجهتين أو بين الملاحِق والهارب. تلتزم الكاميرا بالبقاء على جانب واحد من هذا الخط طوال التسلسل: إذا كان «طارق» على اليسار...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null
         },
         {
@@ -18021,11 +18220,11 @@
           "domain": "craft",
           "collection": "story",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -18038,16 +18237,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.457Z",
+          "indexedAt": "2026-12-22T20:38:58.455Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -18061,8 +18258,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# بنية السرد والخطاف الافتتاحي والنهايات المعلّقة ## الخطاف الافتتاحي Cold Open وأهمية أول 3 لوحات في القصص المصورة الرقمية، يقرر القارئ الاستمرار أو الخروج خلال الثواني الأولى. افتتح كل فصل بصورة أو سؤال درامي يحمل توترًا ملموسًا: قرار حرج، أثر جريمة غامض، وص...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -18079,11 +18276,11 @@
           "domain": "craft",
           "collection": "story",
           "originType": "internal_authored",
-          "rightsStatus": "pending",
+          "rightsStatus": "approved",
           "permissions": {
-            "storeFull": false,
-            "analyze": false,
-            "retrieveInGeneration": false,
+            "storeFull": true,
+            "analyze": true,
+            "retrieveInGeneration": true,
             "derivatives": false,
             "republish": false
           },
@@ -18096,16 +18293,14 @@
           "ocrReviewedAt": null,
           "extractionMethod": "utf8_text",
           "indexedModel": "bm25-lexical",
-          "indexedAt": "2026-12-22T20:38:58.460Z",
+          "indexedAt": "2026-12-22T20:38:58.459Z",
           "originalRightsNote": "مادة داخلية مكتوبة خصيصًا لتطبيق سِفر — خالية من حقوق الغير، وتخضع للاعتماد اليدوي.",
           "translationRightsNote": "لا توجد ترجمة خارجية — نص عربي أصلي.",
           "illustrationRightsNote": "لا تتضمن صورًا أو رسومات خارجية.",
           "usPublicDomainStatus": "n_a",
           "jordanPublicDomainStatus": "n_a",
           "verificationStatus": "verified",
-          "verificationIssues": [
-            "بانتظار مراجعة النص الكامل والاعتماد اليدوي من المستخدم"
-          ],
+          "verificationIssues": [],
           "verifiedAt": "2026-12-22",
           "sourceKind": "manual",
           "tags": [
@@ -18119,8 +18314,8 @@
           ],
           "autoDiscovered": false,
           "excerptOrNotes": "# كتابة الحوار المكثف والنص الضمني وتمييز الصوت ## قاعدة الإيجاز داخل فقاعات الحوار القصة المصورة وسط بصري أولًا، لذلك لا يجوز تحويل الفقاعة إلى صفحة رواية. التزم بحدٍ عملي يتراوح بين سطرين وثلاثة أسطر قصيرة في كل فقاعة، وحاول ألا تكرر في النص ما تريه الصورة ب...",
-          "reviewedAt": "",
-          "reviewerName": "",
+          "reviewedAt": "2026-12-23",
+          "reviewerName": "مراجعة يدوية للنص الكامل",
           "revokedAt": null,
           "chunksCount": 1
         },
@@ -24113,7 +24308,7 @@
           "done": false
         }
       ],
-      "updatedAt": "2026-12-22",
+      "updatedAt": "2026-12-23",
       "marketPlan": {
         "recommendedSeasons": 2,
         "season1Chapters": 12,

@@ -39,8 +39,14 @@ import {
   tryLoadBgeM3Local,
 } from "./server/ragEngine";
 import { sanitizeAndUpgradeKnowledgeLibrary } from "./src/lib/knowledgeRag";
-import { enrichEnvironmentDetailsLocally } from "./src/lib/bibleExtractor";
-import type { EnvironmentEntry, KnowledgeWork, RagCollection, StudioProject } from "./src/types/studio";
+import {
+  enrichEnvironmentDetailsLocally,
+  recommendEnvironmentExtras,
+  recommendEnvironmentSheetMode,
+} from "./src/lib/bibleExtractor";
+import { resolveEnvironmentAngleForPanel } from "./src/lib/chapterAutoBinder";
+import { splitEnvironmentMultiAngleSheet } from "./server/envAngleSplitter";
+import type { BackgroundExtras, EnvironmentEntry, KnowledgeWork, RagCollection, StudioProject } from "./src/types/studio";
 import {
   buildFailoverQueue,
   buildIdentityLockSummary,
@@ -1449,11 +1455,29 @@ app.post("/api/studio/remove-bg", async (req: Request, res: Response) => {
       .toBuffer();
 
     const savedUrl = saveMediaBuffer(outPng, "image/png");
+    const targetProjectId =
+      typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+    const targetCharacterId =
+      typeof req.body?.characterId === "string" ? req.body.characterId.trim() : "";
+    const persisted =
+      targetProjectId && targetCharacterId
+        ? persistImageTargetToStore(
+            {
+              projectId: targetProjectId,
+              kind: "character-portrait",
+              entityId: targetCharacterId,
+              preserveApproved: true,
+            },
+            savedUrl,
+          )
+        : { persisted: false };
     return res.json({
       imageUrl: savedUrl,
       removedPercent: Math.round((removedPixels / Math.max(1, w * h)) * 100),
       width: w,
       height: h,
+      persisted: persisted.persisted,
+      storeRevision: persisted.revision,
     });
   } catch (err) {
     return sendProviderError(res, err);
@@ -1724,6 +1748,9 @@ interface RefImageInput {
   approved?: boolean;
   sheetLayout?: "turnaround-4" | "turnaround-3-expr" | "portrait";
   entityType?: "human" | "dragon" | "creature" | "spirit";
+  sheetMode?: "single-establishing" | "multi-angle-sheet";
+  angleKey?: "establishing" | "reverse" | "depth";
+  alreadySingleAngle?: boolean;
 }
 
 interface LoadedRefImage {
@@ -2177,9 +2204,45 @@ async function executeSingleImagePreview(
       ),
     );
 
-    const loadedEnvRef = envInput
+    let loadedEnvRef = envInput
       ? loadSafeReferenceImage(envInput.url, "environment", String(envInput.name || "موقع المشهد"), 0)
       : null;
+
+    // Safety net: if an unsplit multi-angle location sheet is passed directly during panel generation,
+    // slice it into 3 clean borderless views and send ONLY the single view matching this panel's camera angle.
+    if (loadedEnvRef && envInput) {
+      const requestedAngle = resolveEnvironmentAngleForPanel(
+        typeof shotType === "string" ? shotType : undefined,
+        typeof cameraAngle === "string" ? cameraAngle : undefined,
+        undefined,
+        safePrompt.slice(0, 260),
+        envInput.angleKey,
+      );
+      if (envInput.alreadySingleAngle) {
+        loadedEnvRef = {
+          ...loadedEnvRef,
+          viewLabel: `LOCATION ${requestedAngle.toUpperCase()} VIEW`,
+        };
+      } else if (envInput.sheetMode === "multi-angle-sheet") {
+        try {
+          const split = await splitEnvironmentMultiAngleSheet(loadedEnvRef.buffer);
+          const chosenBuf =
+            requestedAngle === "reverse"
+              ? split.reverse
+              : requestedAngle === "depth"
+                ? split.depth
+                : split.establishing;
+          loadedEnvRef = {
+            ...loadedEnvRef,
+            buffer: chosenBuf,
+            mimeType: "image/jpeg",
+            viewLabel: `LOCATION ${requestedAngle.toUpperCase()} VIEW`,
+          };
+        } catch (splitErr) {
+          console.warn("Env multi-angle auto-crop fallback:", splitErr);
+        }
+      }
+    }
 
     const loadedStyleRef = styleInput
       ? loadSafeReferenceImage(styleInput.url, "style", String(styleInput.name || "مرجع إضاءة وأسلوب RAG"), 0)
@@ -2233,7 +2296,7 @@ async function executeSingleImagePreview(
             ? `مخلوق غير بشري (${r.entityType}): ${r.name} [${r.viewLabel || "REF"}]`
             : `شخصية: ${r.name} [${r.viewLabel || "REF"}]`
           : r.kind === "environment"
-            ? `موقع: ${r.name}`
+            ? `موقع: ${r.name}${r.viewLabel ? ` [${r.viewLabel}]` : ""}`
             : `مرجع أسلوب/إضاءة (RAG فقط بدون نسخ الشخصيات): ${r.name}`,
       );
       const refBindingText =
@@ -2353,7 +2416,7 @@ async function executeSingleImagePreview(
             return `${slot} is human character "${r.name}" (matched ${r.viewLabel || "reference"} from turnaround sheet; preserve ONLY this character's face, hair, and outfit colors from ${slot}; never swap outfits and do NOT copy the stiff standing reference pose)`;
           }
           if (r.kind === "environment") {
-            return `${slot} is location "${r.name}" (match architecture and lighting palette)`;
+            return `${slot} is SINGLE clean angle of location "${r.name}" (${r.viewLabel || "establishing view"}; match architecture, lighting palette, and mood ONLY — pure borderless background, NEVER draw white frames or split panels)`;
           }
           return `${slot} is lighting/lineart mood reference only (never copy characters)`;
         });
@@ -2951,6 +3014,15 @@ async function executeImagePreview(
         refMode: refInfo?.mode,
       });
 
+      const persistTarget = parsePersistTarget(reqBody?.persistTarget);
+      const persisted = persistTarget
+        ? persistImageTargetToStore(
+            persistTarget,
+            String(payload.imageUrl),
+            typeof payload.model === "string" ? payload.model : adapter,
+          )
+        : { persisted: false };
+
       if (failedFrom && failedFrom !== adapter) {
         recordFailoverEvent({
           kind: "image",
@@ -2968,6 +3040,8 @@ async function executeImagePreview(
           failoverReason: failedReason,
           identityLockKept: actualIdentityLockKept,
           identitySummary: actualSummary,
+          persisted: persisted.persisted,
+          storeRevision: persisted.revision,
         });
       }
       return res.status(200).json({
@@ -2975,6 +3049,8 @@ async function executeImagePreview(
         adapterUsed: adapter,
         identityLockKept: actualIdentityLockKept,
         identitySummary: actualSummary,
+        persisted: persisted.persisted,
+        storeRevision: persisted.revision,
       });
     }
 
@@ -3082,16 +3158,22 @@ app.get("/api/projects", (_req: Request, res: Response) => {
       return { ...proj, knowledgeLibrary: sanitized };
     });
     const migrated = externalizeProjectsMedia(cleanedProjects);
+    let currentRevision = Number(parsed?.revision) || 0;
+    let currentUpdatedAt =
+      typeof parsed?.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString();
     if (migrated.changed || libraryQuarantined) {
-      const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
-      fs.writeFileSync(
-        tmpPath,
-        JSON.stringify({ updatedAt: new Date().toISOString(), projects: migrated.projects }, null, 2),
-        "utf-8",
+      const written = writeProjectsToStoreSync(
+        migrated.projects as StudioProject[],
+        currentRevision,
       );
-      fs.renameSync(tmpPath, STORE_PATH);
+      currentRevision = written.revision;
+      currentUpdatedAt = written.updatedAt;
     }
-    return res.json({ projects: migrated.projects });
+    return res.json({
+      projects: migrated.projects,
+      revision: currentRevision,
+      updatedAt: currentUpdatedAt,
+    });
   } catch (err) {
     console.error("Failed reading store:", err);
     return res.status(500).json({ error: "تعذر قراءة مخزن المشاريع المحلي على الخادم." });
@@ -3114,14 +3196,93 @@ app.put("/api/projects", (req: Request, res: Response) => {
         ),
       };
     });
-    const { projects } = externalizeProjectsMedia(quarantinedProjects);
-    const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
-    fs.writeFileSync(tmpPath, JSON.stringify({ updatedAt: new Date().toISOString(), projects }, null, 2), "utf-8");
-    fs.renameSync(tmpPath, STORE_PATH);
-    return res.json({ ok: true, count: projects.length });
+    const written = writeProjectsToStoreSync(quarantinedProjects as StudioProject[]);
+    return res.json({
+      ok: true,
+      count: quarantinedProjects.length,
+      revision: written.revision,
+      updatedAt: written.updatedAt,
+    });
   } catch (err) {
     console.error("Failed writing store:", err);
     return res.status(500).json({ error: "تعذر حفظ المشاريع على الخادم." });
+  }
+});
+
+// Lightweight targeted entity save (<64KB so even pagehide/beforeunload keepalive succeeds reliably)
+app.post("/api/projects/patch-entity", (req: Request, res: Response) => {
+  try {
+    const projectId = typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+    const kind = typeof req.body?.kind === "string" ? req.body.kind.trim() : "";
+    const entityId = typeof req.body?.entityId === "string" ? req.body.entityId.trim() : "";
+    const chapterId = typeof req.body?.chapterId === "string" ? req.body.chapterId.trim() : "";
+    const patch = req.body?.patch;
+    if (!projectId || !kind || !patch || typeof patch !== "object") {
+      return res.status(400).json({ error: "بيانات التحديث المحدّد غير مكتملة." });
+    }
+    const projects = readProjectsFromStoreSync();
+    const projIdx = projects.findIndex((p) => p.id === projectId);
+    if (projIdx < 0) {
+      return res.status(404).json({ error: "المشروع غير موجود على الخادم." });
+    }
+    const proj = projects[projIdx];
+    const today = new Date().toISOString().slice(0, 10);
+    let touched = false;
+
+    if (kind === "character" && entityId) {
+      const idx = proj.characters.findIndex((c) => c.id === entityId);
+      if (idx >= 0) {
+        proj.characters[idx] = { ...proj.characters[idx], ...(patch as Record<string, unknown>) };
+        touched = true;
+      }
+    } else if (kind === "environment" && entityId) {
+      const idx = proj.environments.findIndex((e) => e.id === entityId);
+      if (idx >= 0) {
+        const envPatch = { ...(patch as Record<string, unknown>) };
+        if (envPatch.referenceAngles === null) {
+          envPatch.referenceAngles = undefined;
+        }
+        proj.environments[idx] = {
+          ...proj.environments[idx],
+          ...envPatch,
+        };
+        touched = true;
+      }
+    } else if (kind === "outfit" && entityId) {
+      const idx = proj.outfits.findIndex((o) => o.id === entityId);
+      if (idx >= 0) {
+        proj.outfits[idx] = { ...proj.outfits[idx], ...(patch as Record<string, unknown>) };
+        touched = true;
+      }
+    } else if (kind === "chapter" && chapterId) {
+      const idx = proj.chapters.findIndex((ch) => ch.id === chapterId);
+      if (idx >= 0) {
+        proj.chapters[idx] = { ...proj.chapters[idx], ...(patch as Record<string, unknown>) };
+        touched = true;
+      }
+    } else if (kind === "panel" && chapterId && entityId) {
+      const chIdx = proj.chapters.findIndex((ch) => ch.id === chapterId);
+      if (chIdx >= 0) {
+        const pIdx = proj.chapters[chIdx].panels.findIndex((pan) => pan.id === entityId);
+        if (pIdx >= 0) {
+          proj.chapters[chIdx].panels[pIdx] = {
+            ...proj.chapters[chIdx].panels[pIdx],
+            ...(patch as Record<string, unknown>),
+          };
+          touched = true;
+        }
+      }
+    }
+
+    if (!touched) {
+      return res.status(404).json({ error: "العنصر المطلوب تحديثه غير موجود على الخادم." });
+    }
+    proj.updatedAt = today;
+    const written = writeProjectsToStoreSync(projects);
+    return res.json({ ok: true, revision: written.revision, updatedAt: written.updatedAt });
+  } catch (err) {
+    console.error("Failed patching entity:", err);
+    return res.status(500).json({ error: "تعذّر حفظ التعديل المحدّد على الخادم." });
   }
 });
 
@@ -4132,7 +4293,7 @@ app.post("/api/rag/approve", async (req: Request, res: Response) => {
 
 app.post("/api/rag/index-text", async (req: Request, res: Response) => {
   try {
-    const { workId, collection, sourceTitle, textContent, previousFilePath } = req.body || {};
+    const { workId, collection, sourceTitle, textContent, previousFilePath, projectId, work } = req.body || {};
     if (!workId || !collection || !sourceTitle || typeof textContent !== "string" || !textContent.trim()) {
       return res.status(400).json({ error: "المعرف والمجموعة والعنوان والنص مطلوبة." });
     }
@@ -4143,6 +4304,62 @@ app.post("/api/rag/index-text", async (req: Request, res: Response) => {
       textContent,
       previousFilePath: previousFilePath ? String(previousFilePath) : null,
     });
+    if (
+      typeof projectId === "string" &&
+      projectId.trim() &&
+      work &&
+      typeof work === "object" &&
+      (work as KnowledgeWork).id === String(workId) &&
+      fs.existsSync(STORE_PATH)
+    ) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(STORE_PATH, "utf-8"));
+        if (Array.isArray(parsed?.projects)) {
+          let touched = false;
+          const persistedWork: KnowledgeWork = {
+            ...(work as KnowledgeWork),
+            collection: collection as RagCollection,
+            hasFullText: true,
+            filePath: indexed.filePath,
+            sha256: indexed.sha256,
+            byteSize: indexed.byteSize,
+            chunksCount: indexed.chunks.length,
+            indexedModel: indexed.indexedModel,
+            indexedAt: indexed.indexedAt,
+            rightsStatus: "pending",
+            permissions: {
+              ...(work as KnowledgeWork).permissions,
+              storeFull: true,
+              analyze: true,
+              retrieveInGeneration: false,
+            },
+          };
+          const nextProjects = parsed.projects.map((proj: { id?: string; knowledgeLibrary?: KnowledgeWork[] }) => {
+            if (proj?.id !== projectId.trim() || !Array.isArray(proj?.knowledgeLibrary)) return proj;
+            touched = true;
+            const mergedLib = [
+              persistedWork,
+              ...proj.knowledgeLibrary.filter((k) => k.id !== persistedWork.id),
+            ];
+            return {
+              ...proj,
+              knowledgeLibrary: sanitizeAndUpgradeKnowledgeLibrary(mergedLib),
+            };
+          });
+          if (touched) {
+            const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
+            fs.writeFileSync(
+              tmpPath,
+              JSON.stringify({ updatedAt: new Date().toISOString(), projects: nextProjects }, null, 2),
+              "utf-8",
+            );
+            fs.renameSync(tmpPath, STORE_PATH);
+          }
+        }
+      } catch (persistErr) {
+        console.error("Failed persisting indexed RAG work:", persistErr);
+      }
+    }
     return res.json({
       filePath: indexed.filePath,
       sha256: indexed.sha256,
@@ -5142,13 +5359,16 @@ app.post("/api/studio/draft-chapter", async (req: Request, res: Response) => {
 
     const result = await runStructuredProvider(
       resolveProviderId(providerId),
-      `أنت كاتب سيناريو مانهوا محترف بالعربية. صُغ مسودة الفصل ${chapterNumber || 1} مضبوطة الإيقاع لتغطي جميع مشاهد الخطة المعتمدة في ${clampedTargetPanels} نبضة/لوحة بصرية مترابطة بالضبط (احترم panelBudget في كل مشهد بحيث تبدأ بالخطاف الافتتاحي وتصل إلى نهاية التشويق المعلقة في الخاتمة دون إطالة زائدة أو بتر).
-- ممنوع الشرح الإنشائي البطيء أو الحوار الطويل.
-- اكتب مشاهد بصرية متسلسلة ومتشابكة (كل لقطة تسلم النتيجة الجسدية والمكانية للّقطة التالية: حركة الجسد، العيون، الإضاءة، تفاصيل المكان).
-- كل فقاعة حوار أو مونولوج بين 3 إلى 10 كلمات فقط، والتزم بالحقائق المقفلة وأزياء الشخصيات والأماكن المرفقة.`,
+      `أنت كاتب سيناريو ومخرج مانهوا محترف بالعربية. صُغ مسودة الفصل ${chapterNumber || 1} مضبوطة الإيقاع وغنية بالتوجيه الإخراجي لتغطي جميع مشاهد الخطة المعتمدة في ${clampedTargetPanels} نبضة/لوحة بصرية مترابطة بالضبط (احترم panelBudget في كل مشهد بحيث تبدأ بالخطاف الافتتاحي وتصل إلى نهاية التشويق المعلقة في الخاتمة دون إطالة زائدة أو بتر).
+- ممنوع الشرح الإنشائي البطيء أو الحوار الطويل أو الوصف الفضفاض للوقوف الجامد.
+- في كل نبضة/مشهد اذكر بدقة وترابط فيزيائي:
+  1) الموقع والطبقة المكانية (مقدمة / وسط / خلفية) واتجاه الكاميرا والزاوية (تأسيسية، عكسية، عمق، قريبة، منخفضة، علوية).
+  2) حركة الجسد والكتفين والالتفاتة، وماذا تفعل **كل يد** بالضبط (أي يد تحمل الغرض وأي يد مستندة أو متوازنة) — نوّع حركة اليدين والوضعيات بين كل لقطة والتي تليها.
+  3) الحالة الشعورية الدقيقة في العينين والحاجبين وتدرّج الإضاءة الموحّد مع ورقة الموقع.
+- كل فقاعة حوار أو مونولوج بين 3 إلى 10 كلمات فقط، والتزم بالحقائق المقفلة وأزياء الشخصيات والإصابات والأغراض المحمولة.`,
       `${JSON.stringify({ projectTitle, chapterNumber, chapterTitle, tone, targetPanelCount: clampedTargetPanels, plan, prevRecap, canonFacts, characters, outfits, environments, avoids }, null, 2)}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "chapter-draft-v6.0-paced",
+      "chapter-draft-v7.0-blocking-rich",
       runId ? String(runId) : undefined,
       "high",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5191,10 +5411,15 @@ app.post("/api/studio/audit-continuity", async (req: Request, res: Response) => 
 
     const result = await runStructuredProvider(
       resolveProviderId(providerId),
-      "أنت مدقق استمرارية (Continuity Editor) صارم. قارن النص بالحقائق المقفلة ومصفوفة معرفة الشخصيات وصلاحية الأزياء والإصابات وقائمة المحظورات. القيمة المسموحة لـ severity هي: error أو warning أو note.",
+      `أنت مدقق استمرارية (Continuity Editor) صارم ومخرج مانهوا. قارن النص بالحقائق المقفلة ومصفوفة معرفة الشخصيات وصلاحية الأزياء والإصابات وقائمة المحظورات، ودقّق أيضًا:
+1) استمرارية اليدين والأغراض (هل انتقل غرض من يد إلى أخرى فجأة أو اختفى؟ هل استمرت الإصابة على نفس الطرف؟).
+2) الاستمرارية المكانية (اتجاه المداخل والمخارج، يسار/يمين المشهد، وتوحيد الطقس والإضاءة والزمن مع ورقة الموقع).
+3) نقص التفاصيل الإخراجية (المشاهد التي لا توضّح حركة الجسد أو وضع اليدين أو الزاوية وقد تسبب تكرار وضعيات أو أخطاء رسم في الخطوة 3).
+4) تكرار نفس حركة اليد أو الوقوف الجامد في لقطتين متتاليتين.
+القيمة المسموحة لـ severity هي: error أو warning أو note. أعطِ اقتراحًا عمليًا مباشرًا قابلًا للتطبيق داخل كل suggestion.`,
       `${JSON.stringify({ chapterNumber, textToAudit, canonFacts, characters, outfits, avoids }, null, 2)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "continuity-audit-v2.0",
+      "continuity-audit-v3.0-spatial-hands",
       runId ? String(runId) : undefined,
       "medium",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5268,6 +5493,12 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
                 enum: ["pristine", "battle-damaged", "ash-stained", "stealth-hooded"],
               },
               scientificPrinciple: { type: "string" },
+              environmentAngle: {
+                type: "string",
+                enum: ["auto", "establishing", "reverse", "depth"],
+              },
+              poseDirective: { type: "string" },
+              handAndPropAction: { type: "string" },
               bubbles: {
                 type: "array",
                 items: {
@@ -5296,6 +5527,9 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
               "outfitNotes",
               "exclusions",
               "englishVisualPrompt",
+              "environmentAngle",
+              "poseDirective",
+              "handAndPropAction",
               "bubbles",
             ],
           },
@@ -5317,7 +5551,14 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
    - اكتب englishVisualPrompt بإنجليزية مركزة (300–450 حرفًا): حدد الزاوية الدقيقة (front / 3-4 / side profile / low-angle / dutch-angle / from-behind)، ميكانيكا الجسد المتحركة (انحناء، اندفاع، التواء الكتفين — ممنوع الوقوف الجامد)، تفاصيل الموقع المعمارية، واتجاه الإضاءة، بأسلوب dark-fantasy anime cel-shaded illustration وبسماء أو ظل نظيف في أعلى 25% من الإطار.
    - ممنوع كتابة كلمات مثل Korean أو manhwa أو webtoon أو speech bubbles أو dialogue boxes أو No text داخل englishVisualPrompt.
 5. حشود ومارة الخلفية (backgroundExtras): اختر بعناية نوع الحشد المناسب للبيئة (silhouetted-pedestrians للشارع والمدينة، busy-street-market للسوق والميدان، patrolling-guards للأمن والأسوار، tavern-guild-patrons للحانات والنقابات، scholars-alchemists للمعامل والأبحاث، distant-battle-troops للمعارك الحربية، أو none للمشاهد الانفرادية والسرية) لمنع الفراغ أو استنساخ البطل بالخلفية.
-6. حالة الزي (outfitWearCondition) والمبدأ العلمي (scientificPrinciple): حدد تآكل الزي (pristine / battle-damaged / ash-stained / stealth-hooded) والمبدأ الفيزيائي/العلمي الحاكم للحركة أو التفاعل (مثل: انكسار الضوء، حفظ العزم، التوصيل الحراري).`,
+6. حالة الزي (outfitWearCondition) والمبدأ العلمي (scientificPrinciple): حدد تآكل الزي (pristine / battle-damaged / ash-stained / stealth-hooded) والمبدأ الفيزيائي/العلمي الحاكم للحركة أو التفاعل (مثل: انكسار الضوء، حفظ العزم، التوصيل الحراري).
+7. زاوية مرجع الموقع (environmentAngle): اختر بدقة الزاوية الأنسب لكل لوحة من ورقة الموقع متعددة الزوايا:
+   - establishing: للقطات التأسيسية الواسعة وافتتاح المشهد.
+   - reverse: لقطات فوق الكتف، الخلف، البوابات/المداخل، والحوار العكسي.
+   - depth: للقطات المنخفضة/العلوية، الجسور، الأنفاق، السكك، المطاردة، والعمق الدرامي.
+8. قفل التشريح وتنويع اليدين (poseDirective و handAndPropAction):
+   - اكتب poseDirective بإنجليزية مركزة تصف ميل الكتفين وتوزيع الوزن والالتواء الطبيعي (ممنوع الوقوف المتماثل الجامد).
+   - اكتب handAndPropAction بإنجليزية دقيقة تفصل بين اليد النشطة (التي تمسك الغرض بخمس أصابع طبيعية) واليد الثانوية الموازنة/المستندة — وممنوع تكرار نفس حركة اليد أو الوضعية في لوحتين متتاليتين!`,
       `${JSON.stringify(
         {
           chapterNumber: chapterNumber || 1,
@@ -5334,7 +5575,7 @@ app.post("/api/studio/generate-storyboard", async (req: Request, res: Response) 
         2,
       )}${formatRagBlock(ragSnippets)}${formatGuardrailsBlock(req.body?.guardrails)}`,
       schema,
-      "storyboard-v7.0-interlocked",
+      "storyboard-v8.0-angle-anatomy",
       runId ? String(runId) : undefined,
       "high",
       typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5471,6 +5712,23 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
               },
               movementPaths: { type: "string" },
               elevationAndScale: { type: "string" },
+              defaultExtras: {
+                type: "string",
+                enum: [
+                  "none",
+                  "silhouetted-pedestrians",
+                  "busy-street-market",
+                  "patrolling-guards",
+                  "tavern-guild-patrons",
+                  "scholars-alchemists",
+                  "distant-battle-troops",
+                ],
+              },
+              sheetMode: {
+                type: "string",
+                enum: ["single-establishing", "multi-angle-sheet"],
+              },
+              sheetModeReason: { type: "string" },
               englishDesc: { type: "string" },
             },
             required: [
@@ -5565,14 +5823,77 @@ app.post("/api/studio/extract-bible", async (req: Request, res: Response) => {
   }
 });
 
+app.post("/api/environments/split-angles", async (req: Request, res: Response) => {
+  try {
+    const referenceUrl = typeof req.body?.referenceUrl === "string" ? req.body.referenceUrl.trim() : "";
+    if (!referenceUrl) {
+      return res.status(400).json({ error: "رابط الورقة المرجعية للموقع مطلوب للتقسيم." });
+    }
+    const loaded = loadSafeReferenceImage(referenceUrl, "environment", "ورقة الموقع", 0);
+    if (!loaded) {
+      return res.status(404).json({ error: "تعذّر العثور على صورة الورقة المرجعية محليًا على الخادم." });
+    }
+    const split = await splitEnvironmentMultiAngleSheet(loaded.buffer);
+    const establishingUrl = saveMediaBuffer(split.establishing, "image/jpeg");
+    const reverseUrl = saveMediaBuffer(split.reverse, "image/jpeg");
+    const depthUrl = saveMediaBuffer(split.depth, "image/jpeg");
+    const angles = {
+      establishing: establishingUrl,
+      reverse: reverseUrl,
+      depth: depthUrl,
+      splitAt: new Date().toISOString(),
+    };
+    const targetProjectId =
+      typeof req.body?.projectId === "string" ? req.body.projectId.trim() : "";
+    const targetEnvId =
+      typeof req.body?.environmentId === "string" ? req.body.environmentId.trim() : "";
+    const persisted =
+      targetProjectId && targetEnvId
+        ? persistEnvironmentAnglesToStore(targetProjectId, targetEnvId, angles)
+        : { persisted: false };
+    return res.json({
+      ok: true,
+      strategy: split.strategy,
+      angles,
+      persisted: persisted.persisted,
+      storeRevision: persisted.revision,
+    });
+  } catch (err) {
+    console.error("Environment split-angles error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "تعذّر تقسيم الورقة المرجعية إلى 3 زوايا.",
+    });
+  }
+});
+
 app.post("/api/environments/enrich", async (req: Request, res: Response) => {
   try {
-    const { environments, projectTitle, discovery, styleProfile, chaptersContext, providerId, modelOverride, runId } =
-      req.body ?? {};
+    const {
+      environments,
+      projectTitle,
+      discovery,
+      styleProfile,
+      chaptersContext,
+      overwriteAll,
+      providerId,
+      modelOverride,
+      runId,
+    } = req.body ?? {};
+    const shouldOverwrite = Boolean(overwriteAll);
     const list = Array.isArray(environments) ? (environments as EnvironmentEntry[]) : [];
     if (list.length === 0) {
       return res.status(400).json({ error: "أرسل موقعًا واحدًا على الأقل لإثراء تفاصيله المكانية." });
     }
+
+    const allowedExtras = new Set<BackgroundExtras>([
+      "none",
+      "silhouetted-pedestrians",
+      "busy-street-market",
+      "patrolling-guards",
+      "tavern-guild-patrons",
+      "scholars-alchemists",
+      "distant-battle-troops",
+    ]);
 
     const schema = {
       type: "object",
@@ -5589,6 +5910,7 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
               lightingDefault: { type: "string" },
               weatherAndTime: { type: "string" },
               materialsAndPalette: { type: "string" },
+              stateChanges: { type: "string" },
               spatialZones: {
                 type: "object",
                 properties: {
@@ -5600,6 +5922,23 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
               },
               movementPaths: { type: "string" },
               elevationAndScale: { type: "string" },
+              defaultExtras: {
+                type: "string",
+                enum: [
+                  "none",
+                  "silhouetted-pedestrians",
+                  "busy-street-market",
+                  "patrolling-guards",
+                  "tavern-guild-patrons",
+                  "scholars-alchemists",
+                  "distant-battle-troops",
+                ],
+              },
+              sheetMode: {
+                type: "string",
+                enum: ["single-establishing", "multi-angle-sheet"],
+              },
+              sheetModeReason: { type: "string" },
               englishDesc: { type: "string" },
             },
             required: [
@@ -5607,9 +5946,16 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
               "name",
               "compassLayout",
               "landmarks",
+              "lightingDefault",
+              "weatherAndTime",
+              "materialsAndPalette",
+              "stateChanges",
               "spatialZones",
               "movementPaths",
               "elevationAndScale",
+              "defaultExtras",
+              "sheetMode",
+              "sheetModeReason",
               "englishDesc",
             ],
           },
@@ -5628,26 +5974,38 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
           lightingDefault?: string;
           weatherAndTime?: string;
           materialsAndPalette?: string;
+          stateChanges?: string;
           spatialZones: { foreground: string; midground: string; background: string };
           movementPaths: string;
           elevationAndScale: string;
+          defaultExtras?: BackgroundExtras;
+          sheetMode?: "single-establishing" | "multi-angle-sheet";
+          sheetModeReason?: string;
           englishDesc: string;
         }>;
       }>(
         resolveProviderId(providerId),
-        `أنت مهندس بيئات ومصمم مواقع لمانهوا وويب تون احترافية. وسّع بطاقات المواقع والبيئات الحالية لتصبح مخططات مكانية دقيقة قابلة للرسم من أي زاوية دون تناقض:
+        `أنت مهندس بيئات ومصمم مواقع لمانهوا وويب تون احترافية. تحكّم بذكاء في **جميع حقول بطاقة الموقع الـ 14** لتصبح مخططًا مكانيًا متكاملًا وموحّدًا دون تناقض:
 - compassLayout: حدّد الجهات والمداخل والمخارج وتوزّع العناصر (شمال/جنوب/شرق/غرب).
-- spatialZones: قسّم الفضاء إلى foreground (أرضية وعناصر قريبة للكاميرا)، midground (بؤرة الصراع والكتل الوسطى)، background (المخارج والعمق البعيد).
+- landmarks: المعالم الثابتة المميزة للموقع.
+- spatialZones: قسّم الفضاء إلى foreground (أرضية وعناصر قريبة)، midground (بؤرة الصراع والكتل الوسطى)، background (المخارج والعمق البعيد).
 - movementPaths: مسارات حركة الشخصيات، الممرات، السلالم، ونقاط الاختناق.
 - elevationAndScale: ارتفاع السقف، الشرفات أو الانحدارات، والاتساع.
-- englishDesc: وصف معماري إنجليزي غني بالطبقات الثلاث والخامات والإضاءة (بدون بشر).
-حافظ على هوية كل موقع واسمه ولا تحذف معالمه الموجودة بل ابنِ عليها.`,
+- lightingDefault و weatherAndTime و materialsAndPalette: وحّد **الزمن والطقس وحرارة الإضاءة** بدقة تامة بحيث لا يحدث أي تناقض بين الزوايا (ممنوع البرق الأصفر في زاوية مع ضباب هادئ في أخرى!).
+- stateChanges: سجّل أثر الفصول التي رُصد فيها الموقع وتغيراته الزمنية.
+- defaultExtras: اختر أنسب حشد/مارة من القائمة المحددة (اختر none للأماكن المهجورة/المغلقة/السرية).
+- sheetMode و sheetModeReason: اختر تلقائيًا النمط الأنسب لكل موقع مع سبب عربي مختصر من سطر واحد:
+  * "multi-angle-sheet" للمواقع الواسعة متعددة المداخل والمستويات (مثل محطة قطار، قصر، ساحة، جسر، نفق متصل، سوق، أرشيف ضخم).
+  * "single-establishing" للمساحات الصغيرة أو المغلقة ذات زاوية تركيز واحدة (مثل حجرة صغيرة، مكتب، زنزانة، كشك).
+- englishDesc: وصف معماري إنجليزي غني بالطبقات الثلاث والخامات، **بطقس وإضاءة موحّدة تمامًا عبر كل الزوايا، بدون بشر، وبدون أي لافتات نصية أو حروف أو أرقام عشوائية**.
+حافظ على هوية كل موقع واسمه.${shouldOverwrite ? " حدّث جميع الحقول لإزالة أي تناقض قديم." : " ابنِ على التفاصيل المخصّصة الموجودة ولا تحذفها دون سبب."}`,
         JSON.stringify(
           {
             projectTitle: projectTitle || "",
             worldTone: discovery?.tone || "",
             worldTwist: discovery?.worldTwist || "",
             stylePalette: styleProfile?.colorPaletteDesc || "",
+            overwriteAll: shouldOverwrite,
             chaptersContext: Array.isArray(chaptersContext) ? chaptersContext.slice(0, 8) : [],
             environments: list.map((e) => ({
               id: e.id,
@@ -5657,6 +6015,9 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
               lightingDefault: e.lightingDefault,
               weatherAndTime: e.weatherAndTime,
               materialsAndPalette: e.materialsAndPalette,
+              stateChanges: e.stateChanges,
+              defaultExtras: e.defaultExtras,
+              sheetMode: e.sheetMode,
               englishDesc: e.englishDesc || "",
             })),
           },
@@ -5664,7 +6025,7 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
           2,
         ),
         schema,
-        "env-spatial-enrich-v1.0",
+        "env-spatial-enrich-v2.0-full",
         runId ? String(runId) : undefined,
         "low",
         typeof modelOverride === "string" ? modelOverride : undefined,
@@ -5673,29 +6034,97 @@ app.post("/api/environments/enrich", async (req: Request, res: Response) => {
       const byId = new Map((aiRes.data?.enrichedEnvironments || []).map((x) => [x.id, x]));
       const merged = list.map((orig) => {
         const hit = byId.get(orig.id);
-        const localBase = enrichEnvironmentDetailsLocally(orig);
+        const localBase = enrichEnvironmentDetailsLocally(orig, undefined, {
+          overwriteAll: shouldOverwrite,
+        });
         if (!hit) return localBase;
+        const pickExtras: BackgroundExtras =
+          hit.defaultExtras && allowedExtras.has(hit.defaultExtras)
+            ? hit.defaultExtras
+            : recommendEnvironmentExtras(orig.name, `${hit.landmarks || ""} ${hit.compassLayout || ""}`);
+        const autoMode = recommendEnvironmentSheetMode(
+          {
+            name: orig.name,
+            compassLayout: hit.compassLayout || orig.compassLayout,
+            landmarks: hit.landmarks || orig.landmarks,
+            movementPaths: hit.movementPaths || orig.movementPaths,
+            elevationAndScale: hit.elevationAndScale || orig.elevationAndScale,
+          },
+          `${hit.weatherAndTime || ""} ${hit.lightingDefault || ""}`,
+        );
+        const pickedMode =
+          hit.sheetMode === "single-establishing" || hit.sheetMode === "multi-angle-sheet"
+            ? hit.sheetMode
+            : autoMode.sheetMode;
+        const preserveExisting = !shouldOverwrite;
+        const isGeneric = (v: string | undefined, markers: string[]) =>
+          !v?.trim() || markers.some((m) => v.trim().startsWith(m) || v.trim() === m);
+
         return {
           ...localBase,
-          compassLayout: hit.compassLayout?.trim() || localBase.compassLayout,
-          landmarks: hit.landmarks?.trim() || localBase.landmarks,
-          lightingDefault: hit.lightingDefault?.trim() || localBase.lightingDefault,
-          weatherAndTime: hit.weatherAndTime?.trim() || localBase.weatherAndTime,
-          materialsAndPalette: hit.materialsAndPalette?.trim() || localBase.materialsAndPalette,
+          compassLayout:
+            preserveExisting && !isGeneric(orig.compassLayout, ["مدخل رئيسي أمامي وعمق معماري متدرج"])
+              ? orig.compassLayout
+              : hit.compassLayout?.trim() || localBase.compassLayout,
+          landmarks:
+            preserveExisting && !isGeneric(orig.landmarks, ["معالم «", "معالم "])
+              ? orig.landmarks
+              : hit.landmarks?.trim() || localBase.landmarks,
+          lightingDefault:
+            preserveExisting && !isGeneric(orig.lightingDefault, ["إضاءة متوسطة متباينة"])
+              ? orig.lightingDefault
+              : hit.lightingDefault?.trim() || localBase.lightingDefault,
+          weatherAndTime:
+            preserveExisting && !isGeneric(orig.weatherAndTime, ["نهار معتدل", "وفق توقيت المشهد"])
+              ? orig.weatherAndTime
+              : hit.weatherAndTime?.trim() || localBase.weatherAndTime,
+          materialsAndPalette:
+            preserveExisting && !isGeneric(orig.materialsAndPalette, ["حدد الألوان والخامات"])
+              ? orig.materialsAndPalette
+              : hit.materialsAndPalette?.trim() || localBase.materialsAndPalette,
+          stateChanges:
+            preserveExisting && !isGeneric(orig.stateChanges, ["لا تغييرات بعد"])
+              ? orig.stateChanges
+              : hit.stateChanges?.trim() || localBase.stateChanges,
           spatialZones: {
-            foreground: hit.spatialZones?.foreground?.trim() || localBase.spatialZones?.foreground || "",
-            midground: hit.spatialZones?.midground?.trim() || localBase.spatialZones?.midground || "",
-            background: hit.spatialZones?.background?.trim() || localBase.spatialZones?.background || "",
+            foreground:
+              preserveExisting && orig.spatialZones?.foreground?.trim()
+                ? orig.spatialZones.foreground.trim()
+                : hit.spatialZones?.foreground?.trim() || localBase.spatialZones?.foreground || "",
+            midground:
+              preserveExisting && orig.spatialZones?.midground?.trim()
+                ? orig.spatialZones.midground.trim()
+                : hit.spatialZones?.midground?.trim() || localBase.spatialZones?.midground || "",
+            background:
+              preserveExisting && orig.spatialZones?.background?.trim()
+                ? orig.spatialZones.background.trim()
+                : hit.spatialZones?.background?.trim() || localBase.spatialZones?.background || "",
           },
-          movementPaths: hit.movementPaths?.trim() || localBase.movementPaths,
-          elevationAndScale: hit.elevationAndScale?.trim() || localBase.elevationAndScale,
-          englishDesc: hit.englishDesc?.trim() || localBase.englishDesc,
-          sheetMode: orig.sheetMode || "multi-angle-sheet",
+          movementPaths:
+            preserveExisting && orig.movementPaths?.trim()
+              ? orig.movementPaths.trim()
+              : hit.movementPaths?.trim() || localBase.movementPaths,
+          elevationAndScale:
+            preserveExisting && orig.elevationAndScale?.trim()
+              ? orig.elevationAndScale.trim()
+              : hit.elevationAndScale?.trim() || localBase.elevationAndScale,
+          defaultExtras: shouldOverwrite || !orig.defaultExtras ? pickExtras : orig.defaultExtras,
+          sheetMode: shouldOverwrite || !orig.sheetMode ? pickedMode : orig.sheetMode,
+          sheetModeReason:
+            shouldOverwrite || !orig.sheetModeReason?.trim()
+              ? hit.sheetModeReason?.trim() || autoMode.reason
+              : orig.sheetModeReason.trim(),
+          englishDesc:
+            preserveExisting && orig.englishDesc?.trim()
+              ? orig.englishDesc.trim()
+              : hit.englishDesc?.trim() || localBase.englishDesc,
         };
       });
       return res.json({ mode: "ai", environments: merged, provider: aiRes.provider, model: aiRes.model });
     } catch {
-      const fallback = list.map((orig) => enrichEnvironmentDetailsLocally(orig));
+      const fallback = list.map((orig) =>
+        enrichEnvironmentDetailsLocally(orig, undefined, { overwriteAll: shouldOverwrite }),
+      );
       return res.json({ mode: "local", environments: fallback });
     }
   } catch (err) {
@@ -5765,6 +6194,54 @@ app.post("/api/studio/compare-models", async (req: Request, res: Response) => {
 // HEADLESS AUTOMATION PIPELINE & TELEGRAM BOT ROUTES
 // =========================================================================
 
+interface ServerPersistTarget {
+  projectId: string;
+  kind: "character-portrait" | "environment-ref" | "chapter-cover" | "panel-image";
+  entityId: string;
+  chapterId?: string;
+  preserveApproved?: boolean;
+}
+
+function parsePersistTarget(raw: unknown): ServerPersistTarget | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const projectId = typeof obj.projectId === "string" ? obj.projectId.trim() : "";
+  const entityId = typeof obj.entityId === "string" ? obj.entityId.trim() : "";
+  const kind = obj.kind;
+  if (
+    !projectId ||
+    !entityId ||
+    (kind !== "character-portrait" &&
+      kind !== "environment-ref" &&
+      kind !== "chapter-cover" &&
+      kind !== "panel-image")
+  ) {
+    return null;
+  }
+  const chapterId = typeof obj.chapterId === "string" ? obj.chapterId.trim() : undefined;
+  if ((kind === "panel-image") && !chapterId) return null;
+  return {
+    projectId,
+    kind,
+    entityId,
+    chapterId,
+    preserveApproved: obj.preserveApproved === true,
+  };
+}
+
+function readStoreRevisionSync(): number {
+  if (!fs.existsSync(STORE_PATH)) return 0;
+  try {
+    const raw = fs.readFileSync(STORE_PATH, "utf-8");
+    const parsed = JSON.parse(raw) as { revision?: number };
+    return typeof parsed?.revision === "number" && Number.isFinite(parsed.revision)
+      ? parsed.revision
+      : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function readProjectsFromStoreSync(): StudioProject[] {
   ensureDataDir();
   if (!fs.existsSync(STORE_PATH)) return [];
@@ -5777,16 +6254,100 @@ function readProjectsFromStoreSync(): StudioProject[] {
   }
 }
 
-function writeProjectsToStoreSync(projects: StudioProject[]): void {
+function writeProjectsToStoreSync(
+  projects: StudioProject[],
+  prevRevisionOverride?: number,
+): { revision: number; updatedAt: string } {
   ensureDataDir();
   const { projects: cleanProjects } = externalizeProjectsMedia(projects);
+  const nextRevision = (prevRevisionOverride ?? readStoreRevisionSync()) + 1;
+  const updatedAt = new Date().toISOString();
   const tmpPath = path.resolve(DATA_DIR, "studio-store.json.tmp");
   fs.writeFileSync(
     tmpPath,
-    JSON.stringify({ updatedAt: new Date().toISOString(), projects: cleanProjects }, null, 2),
+    JSON.stringify({ updatedAt, revision: nextRevision, projects: cleanProjects }, null, 2),
     "utf-8",
   );
   fs.renameSync(tmpPath, STORE_PATH);
+  return { revision: nextRevision, updatedAt };
+}
+
+function persistImageTargetToStore(
+  target: ServerPersistTarget,
+  imageUrl: string,
+  modelUsed?: string,
+): { persisted: boolean; revision?: number; updatedAt?: string } {
+  if (
+    !imageUrl ||
+    (!imageUrl.startsWith("/api/media/") &&
+      !imageUrl.startsWith("data:image/") &&
+      !imageUrl.startsWith("https://"))
+  ) {
+    return { persisted: false };
+  }
+  try {
+    const projects = readProjectsFromStoreSync();
+    const proj = projects.find((p) => p.id === target.projectId);
+    if (!proj) return { persisted: false };
+    let touched = false;
+    if (target.kind === "character-portrait") {
+      const ch = proj.characters.find((c) => c.id === target.entityId);
+      if (ch) {
+        ch.portraitUrl = imageUrl;
+        if (!target.preserveApproved) ch.referenceApproved = false;
+        touched = true;
+      }
+    } else if (target.kind === "environment-ref") {
+      const env = proj.environments.find((e) => e.id === target.entityId);
+      if (env) {
+        env.referenceUrl = imageUrl;
+        env.referenceAngles = undefined;
+        touched = true;
+      }
+    } else if (target.kind === "chapter-cover") {
+      const chapter = proj.chapters.find((c) => c.id === target.entityId);
+      if (chapter) {
+        chapter.coverImageUrl = imageUrl;
+        touched = true;
+      }
+    } else if (target.kind === "panel-image" && target.chapterId) {
+      const chapter = proj.chapters.find((c) => c.id === target.chapterId);
+      const panel = chapter?.panels.find((pan) => pan.id === target.entityId);
+      if (panel) {
+        panel.imageUrl = imageUrl;
+        if (modelUsed) panel.modelUsed = modelUsed;
+        panel.approvalStatus = "pending";
+        touched = true;
+      }
+    }
+    if (!touched) return { persisted: false };
+    proj.updatedAt = new Date().toISOString().slice(0, 10);
+    const written = writeProjectsToStoreSync(projects);
+    return { persisted: true, revision: written.revision, updatedAt: written.updatedAt };
+  } catch (err) {
+    console.error("Direct image persist failed:", err);
+    return { persisted: false };
+  }
+}
+
+function persistEnvironmentAnglesToStore(
+  projectId: string,
+  environmentId: string,
+  angles: { establishing: string; reverse: string; depth: string; splitAt: string },
+): { persisted: boolean; revision?: number; updatedAt?: string } {
+  try {
+    const projects = readProjectsFromStoreSync();
+    const proj = projects.find((p) => p.id === projectId);
+    const env = proj?.environments.find((e) => e.id === environmentId);
+    if (!proj || !env) return { persisted: false };
+    env.referenceAngles = angles;
+    proj.updatedAt = new Date().toISOString().slice(0, 10);
+    const written = writeProjectsToStoreSync(projects);
+    return { persisted: true, revision: written.revision, updatedAt: written.updatedAt };
+  } catch (err) {
+    console.error("Direct environment angles persist failed:", err);
+    return { persisted: false };
+  }
 }
 
 function resolvePublicAppUrl(req?: Request): string {

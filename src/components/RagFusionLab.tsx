@@ -49,7 +49,7 @@ export function RagFusionLab({
   const [savingToRag, setSavingToRag] = useState(false);
   const [previewFusion, setPreviewFusion] = useState<KnowledgeWork | null>(() => {
     try {
-      const raw = sessionStorage.getItem(draftStorageKey);
+      const raw = localStorage.getItem(draftStorageKey) || sessionStorage.getItem(draftStorageKey);
       return raw ? (JSON.parse(raw) as KnowledgeWork) : null;
     } catch {
       return null;
@@ -59,8 +59,10 @@ export function RagFusionLab({
   useEffect(() => {
     try {
       if (previewFusion) {
-        sessionStorage.setItem(draftStorageKey, JSON.stringify(previewFusion));
+        localStorage.setItem(draftStorageKey, JSON.stringify(previewFusion));
+        sessionStorage.removeItem(draftStorageKey);
       } else {
+        localStorage.removeItem(draftStorageKey);
         sessionStorage.removeItem(draftStorageKey);
       }
     } catch {
@@ -203,6 +205,20 @@ export function RagFusionLab({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        projectId: project.id,
+        work: {
+          ...work,
+          originType: "internal_authored",
+          collection,
+          rightsStatus: "pending",
+          permissions: {
+            storeFull: true,
+            analyze: true,
+            retrieveInGeneration: false,
+            derivatives: true,
+            republish: false,
+          },
+        },
         workId: work.id,
         collection,
         sourceTitle: work.title,

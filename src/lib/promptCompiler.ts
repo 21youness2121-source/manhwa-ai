@@ -250,6 +250,121 @@ export interface CompiledPromptBundle {
   negativePrompt: string;
   comfyWorkflowJson: string;
   openaiPayloadJson: string;
+  resolvedEnvironmentAngle?: "establishing" | "reverse" | "depth";
+  repeatedPoseWarning?: string;
+}
+
+export interface PoseAnatomyLockResult {
+  poseDirective: string;
+  handDirective: string;
+  compactPoseCue: string;
+  anatomyNegatives: string[];
+  repeatedPoseWarning?: string;
+}
+
+const HAND_ACTION_FALLBACK_VARIANTS = [
+  "right hand actively engaged in foreground gesture with five distinct natural fingers, left hand relaxed near hip or coat pocket for natural asymmetry",
+  "left hand steadying torso/bracing against nearest surface, right hand open with fingers slightly curled away from camera",
+  "both hands visibly separated in clear silhouette: one holding/reaching toward prop, the other lowered in counterweight balance",
+  "single prominent hand raised in clear diagonal motion line while opposite arm swings back behind shoulder depth",
+];
+
+export function buildPoseAnatomyLock(
+  panel: StoryboardPanel,
+  prevPanel?: StoryboardPanel,
+): PoseAnatomyLockResult {
+  const shotAndAction = `${panel.shotType || ""} ${panel.cameraAngle || ""} ${panel.action || ""} ${panel.englishVisualPrompt || ""}`.toLowerCase();
+  const prevAction = `${prevPanel?.handAndPropAction || ""} ${prevPanel?.poseDirective || ""} ${prevPanel?.action || ""}`.toLowerCase();
+  const hasExplicitPose = Boolean(panel.poseDirective?.trim());
+  const hasExplicitHand = Boolean(panel.handAndPropAction?.trim());
+
+  let poseDirective = panel.poseDirective?.trim() || "";
+  if (!poseDirective) {
+    if (/extreme[-_\s]?close|ecu|قريبة جد|عيون/.test(shotAndAction)) {
+      poseDirective = "Tight head-and-neck lean slightly off-center with subtle shoulder tilt; keep torso relaxed and uncrowded";
+    } else if (/جري|ركض|اندفاع|هجوم|قفز|سقوط|مطارده|run|sprint|dash|jump|dodge|fall|charge/.test(shotAndAction)) {
+      poseDirective = "Dynamic leaning action posture with clear torso twist, staggered knees, and forward momentum line";
+    } else if (/حوار|وقوف|جلوس|فحص|نظر|بوابه|توقف|talk|sit|inspect|examine|stand|gate|door/.test(shotAndAction)) {
+      poseDirective = "Natural asymmetrical three-quarter stance with shifted weight on one leg and slight head turn toward focal target";
+    } else {
+      poseDirective = "Asymmetrical dynamic posture with tilted shoulder axis and clear arm-to-torso separation, never rigid symmetrical standing";
+    }
+  }
+
+  let handDirective = panel.handAndPropAction?.trim() || "";
+  if (!handDirective) {
+    if (/يمسك|حمل|مفتاح|مصباح|فانوس|ملف|هاتف|ورق|ساعه|سيف|سلاح|كشاف|hold|grip|lantern|key|file|phone|paper|clock|sword|flashlight/.test(shotAndAction)) {
+      handDirective = "One active hand firmly gripping the prop with thumb wrapped naturally across fingers (five distinct fingers); opposite hand lowered free away from the prop";
+    } else if (/يشير|اشار|فتح|دفع|سحب|لمس|point|open|push|pull|touch|reach/.test(shotAndAction)) {
+      handDirective = "One active arm extended cleanly in a single diagonal reach with clear palm orientation and five separated fingers; opposite arm resting clearly out of the overlap zone";
+    } else {
+      const variantIdx = Math.abs((panel.orderIndex || 1) - 1) % HAND_ACTION_FALLBACK_VARIANTS.length;
+      handDirective = HAND_ACTION_FALLBACK_VARIANTS[variantIdx];
+    }
+  }
+
+  // Detect consecutive panel pose/hand repetition
+  let repeatedPoseWarning: string | undefined;
+  const handWords = new Set(
+    `${handDirective} ${panel.action || ""}`
+      .toLowerCase()
+      .split(/[\s،,.;:!?()]+/)
+      .filter((w) => w.length >= 4),
+  );
+  if (prevPanel && handWords.size > 0 && prevAction.trim()) {
+    let overlap = 0;
+    for (const w of handWords) {
+      if (prevAction.includes(w)) overlap += 1;
+    }
+    const overlapRatio = overlap / handWords.size;
+    if (
+      (hasExplicitHand && prevPanel.handAndPropAction?.trim() && prevPanel.handAndPropAction.trim() === panel.handAndPropAction?.trim()) ||
+      (hasExplicitPose && prevPanel.poseDirective?.trim() && prevPanel.poseDirective.trim() === panel.poseDirective?.trim()) ||
+      (overlapRatio >= 0.72 && (prevPanel.shotType || "") === (panel.shotType || ""))
+    ) {
+      repeatedPoseWarning = "تحذير: وضعية الجسد أو حركة اليد مشابهة جدًا للوحة السابقة — نُوصي بتغيير زاوية اليد أو حركة الجسم لمنع التكرار.";
+      handDirective = `${handDirective}; vary wrist angle, finger curl, and hand height clearly compared to previous panel`;
+    }
+  }
+
+  const compactPoseCue = clipForPrompt(
+    `Pose: ${stripNonVisualTriggers(poseDirective)}. Hands: ${stripNonVisualTriggers(handDirective)}.`,
+    320,
+  );
+
+  const anatomyNegatives = [
+    "extra hands",
+    "extra arms",
+    "three arms",
+    "duplicated hands",
+    "mirrored clone hands",
+    "fused fingers",
+    "webbed fingers",
+    "six fingers",
+    "mutated fingers",
+    "backward thumb",
+    "detached floating hand",
+    "twisted broken wrist",
+    "disjointed elbow",
+    "overlapping messy hands",
+    "stiff symmetrical mannequin pose",
+  ];
+
+  return {
+    poseDirective,
+    handDirective,
+    compactPoseCue,
+    anatomyNegatives,
+    repeatedPoseWarning,
+  };
+}
+
+function clipForPrompt(s: string, max: number): string {
+  const t = s.trim();
+  if (t.length <= max) return t;
+  const sub = t.slice(0, max);
+  const sep = Math.max(sub.lastIndexOf(", "), sub.lastIndexOf(" "));
+  return (sep > max * 0.55 ? sub.slice(0, sep) : sub).replace(/[,;\s-]+$/, "").trim();
 }
 
 function stripNonVisualTriggers(raw: string): string {
@@ -757,6 +872,27 @@ export function compilePanelPrompt(
         .sort((a, b) => b.orderIndex - a.orderIndex)[0]
     : undefined;
 
+  const poseLock = buildPoseAnatomyLock(panel, prevPanel);
+  const resolvedEnvAngle: "establishing" | "reverse" | "depth" = (() => {
+    if (
+      panel.environmentAngle === "establishing" ||
+      panel.environmentAngle === "reverse" ||
+      panel.environmentAngle === "depth"
+    ) {
+      return panel.environmentAngle;
+    }
+    const norm = `${panel.shotType || ""} ${panel.cameraAngle || ""} ${panel.blockingAxis || ""} ${panel.action || ""}`.toLowerCase();
+    if (/خلف|ظهر|من الخلف|عكسي|فوق الكتف|بوابه|بوابة|مخرج|مدخل|دخول|خروج|over[-_\s]?(?:the[-_\s]?)?shoulder|\bots\b|reverse|rear|from behind|gate|doorway|exit|entrance|counter[-_\s]?shot/.test(norm)) {
+      return "reverse";
+    }
+    if (/علوي|منخفض|عمق|مسار|نفق|جسر|سلم|سلالم|مطارده|مطاردة|اندفاع|سقوط|قفز|سقف|سكة|سكة حديد|high[-_\s]?angle|low[-_\s]?angle|bird|top[-_\s]?down|dutch|tilt|chase|tunnel|bridge|overpass|track|rail|depth|vertical|sprint|dash/.test(norm)) {
+      return "depth";
+    }
+    return "establishing";
+  })();
+
+  const exclusionsWithAnatomy = [exclusions, ...poseLock.anatomyNegatives].filter(Boolean).join(", ");
+
   const continuityAnchor = prevPanel
     ? `CONTINUITY_INHERITANCE (from Panel ${prevPanel.orderIndex}): Carry over identical facial proportions, hair silhouette, outfit wear, lighting family (${prevPanel.lighting}), and color mood (${prevPanel.colorMood}). Prior ending state: ${prevPanel.resultingState}.`
     : `CONTINUITY_INHERITANCE: Establish baseline character models, lighting family, and palette for this episode.`;
@@ -778,13 +914,15 @@ export function compilePanelPrompt(
     ...(refsSummaryLine ? [refsSummaryLine] : []),
     `OUTFIT: ${outfitBlock}${outfitConditionDesc}`,
     `STATE: ${stateBlock}`,
+    `POSE_ANATOMY_LOCK: ${poseLock.poseDirective}. HANDS_AND_PROPS: ${poseLock.handDirective}.`,
+    `ENVIRONMENT_ANGLE_REF: ${resolvedEnvAngle}`,
     bgExtras.directive,
     ...(scienceDirective ? [scienceDirective] : []),
     continuityAnchor,
     `SCENE: ${sceneBlock}`,
     `CAMERA: ${cameraBlock}`,
     `LIGHT/COLOR: ${lightBlock}`,
-    `EXCLUSIONS: ${exclusions}`,
+    `EXCLUSIONS: ${exclusionsWithAnatomy}`,
     `CLEAN_ARTWORK: Pure borderless full-bleed artwork only.`,
   ].join("\n");
 
@@ -889,10 +1027,11 @@ export function compilePanelPrompt(
   );
 
   const compactImagePrompt = [
-    `${cameraDirective}. Ref angle: ${turnaroundAngle.labelEn}.`,
+    `${cameraDirective}. Ref angle: ${turnaroundAngle.labelEn}. Env angle: ${resolvedEnvAngle}.`,
     motionMechanicCue
       ? `Motion & Lens: ${motionMechanicCue}.`
-      : "Dynamic asymmetrical acting pose with foreshortened limbs matching camera angle, never stiff standing.",
+      : "",
+    poseLock.compactPoseCue,
     cleanVisualAction ? `Scene: ${cleanVisualAction}.` : "",
     panel.scientificPrinciple ? `Physics/Science: ${clipWords(panel.scientificPrinciple, 90)}.` : "",
     interlock.compactInterlock ? `Continuity: ${interlock.compactInterlock}.` : "",
@@ -900,7 +1039,7 @@ export function compilePanelPrompt(
       ? `Cast once each: ${compactCharCues}${wearDirective ? ` (${wearDirective})` : ""}.`
       : "Empty atmospheric scene.",
     bgExtras.compactCue ? `Background: ${bgExtras.compactCue}` : "",
-    `Setting: ${richEnvCue}${env?.referenceUrl ? " (match location reference sheet landmarks & geometry)" : ""}.`,
+    `Setting: ${richEnvCue}${env?.referenceUrl ? ` (match ${resolvedEnvAngle} view geometry only, single borderless scene)` : ""}.`,
     `Style: ${cleanStyleLine || "Dark-fantasy anime cel-shaded art, crisp ink outlines, 2-tone shadows, rim glow"}${advStyle.compactCue ? `, ${advStyle.compactCue}` : ""}, ${guardrailCue ? `${guardrailCue}, ` : ""}clean upper sky, borderless.`,
     compactRagCraftCue ? `Visual Craft: ${compactRagCraftCue}.` : "",
   ]
@@ -1110,9 +1249,11 @@ export function compilePanelPrompt(
   return {
     structuredText,
     compactImagePrompt,
-    negativePrompt: exclusions,
+    negativePrompt: exclusionsWithAnatomy,
     comfyWorkflowJson: JSON.stringify(comfyWorkflow, null, 2),
     openaiPayloadJson: JSON.stringify(openaiPayload, null, 2),
+    resolvedEnvironmentAngle: resolvedEnvAngle,
+    repeatedPoseWarning: poseLock.repeatedPoseWarning,
   };
 }
 

@@ -328,25 +328,63 @@ export function sanitizeAndUpgradeKnowledgeLibrary(library: KnowledgeWork[]): Kn
     if (seenIds.has(id)) continue;
 
     const canonical = canonicalById.get(id);
+    const hasRealBackedFile = Boolean(raw.hasFullText && isValidRealSha256(raw.sha256));
+    const hasRealBackedImage = Boolean(raw.imageDataUrl && isValidRealSha256(raw.sha256));
+    const canonicalBlocked =
+      canonical?.rightsStatus === "rejected" ||
+      canonical?.verificationStatus === "mismatch" ||
+      canonical?.verificationStatus === "copyrighted";
+    const preserveUserApproved = Boolean(
+      canonical &&
+        !canonicalBlocked &&
+        raw.rightsStatus === "approved" &&
+        !raw.revokedAt &&
+        (hasRealBackedFile || hasRealBackedImage),
+    );
     const merged: KnowledgeWork = canonical
       ? {
           ...canonical,
-          // Keep downloaded real file/hash & user revocation/rejection if actually present
+          // Keep downloaded real file/hash, indexing metadata, and user approval/revocation if valid
           sha256: isValidRealSha256(raw.sha256) ? raw.sha256 : canonical.sha256,
-          hasFullText: raw.hasFullText && isValidRealSha256(raw.sha256) ? true : canonical.hasFullText,
-          filePath: raw.hasFullText && isValidRealSha256(raw.sha256) ? raw.filePath : canonical.filePath,
-          byteSize: raw.hasFullText && isValidRealSha256(raw.sha256) ? raw.byteSize : canonical.byteSize,
+          hasFullText: hasRealBackedFile ? true : canonical.hasFullText,
+          filePath: hasRealBackedFile ? raw.filePath : canonical.filePath,
+          byteSize: hasRealBackedFile ? raw.byteSize : canonical.byteSize,
+          chunksCount:
+            hasRealBackedFile && typeof raw.chunksCount === "number"
+              ? raw.chunksCount
+              : canonical.chunksCount,
+          indexedModel: hasRealBackedFile ? raw.indexedModel || canonical.indexedModel : canonical.indexedModel,
+          indexedAt: hasRealBackedFile ? raw.indexedAt || canonical.indexedAt : canonical.indexedAt,
           imageDataUrl: raw.imageDataUrl ?? canonical.imageDataUrl,
           rightsStatus:
             raw.rightsStatus === "revoked" || raw.rightsStatus === "rejected" || raw.rightsStatus === "restricted"
               ? raw.rightsStatus
-              : canonical.rightsStatus,
+              : preserveUserApproved
+                ? "approved"
+                : canonical.rightsStatus,
+          verificationStatus: preserveUserApproved && raw.verificationStatus === "verified"
+            ? "verified"
+            : canonical.verificationStatus,
+          usPublicDomainStatus:
+            preserveUserApproved &&
+            canonical.usPublicDomainStatus !== "copyrighted" &&
+            raw.usPublicDomainStatus
+              ? raw.usPublicDomainStatus
+              : canonical.usPublicDomainStatus,
+          jordanPublicDomainStatus:
+            preserveUserApproved &&
+            canonical.jordanPublicDomainStatus !== "copyrighted" &&
+            raw.jordanPublicDomainStatus
+              ? raw.jordanPublicDomainStatus
+              : canonical.jordanPublicDomainStatus,
+          verificationIssues: preserveUserApproved ? raw.verificationIssues || [] : canonical.verificationIssues,
+          reviewedAt: preserveUserApproved ? raw.reviewedAt || canonical.reviewedAt : canonical.reviewedAt,
+          reviewerName: preserveUserApproved ? raw.reviewerName || canonical.reviewerName : canonical.reviewerName,
           revokedAt: raw.revokedAt || canonical.revokedAt,
           excerptOrNotes: raw.rightsStatus === "revoked" || raw.revokedAt ? "" : canonical.excerptOrNotes,
-          permissions:
-            raw.rightsStatus === "approved" && isValidRealSha256(raw.sha256)
-              ? raw.permissions
-              : canonical.permissions,
+          permissions: preserveUserApproved
+            ? raw.permissions
+            : canonical.permissions,
         }
       : raw;
 

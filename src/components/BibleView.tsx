@@ -33,6 +33,7 @@ import { compileCharacterSheetPrompt, compileEnvironmentSheetPrompt } from "../l
 import { resolveGuardrails } from "../lib/contentGuardrails";
 import { STUDIO_MOTION_CHOREOGRAPHY_PACK } from "../lib/motionLibrary";
 import { MANHWA_STYLE_PRESETS } from "../lib/promptCompiler";
+import { patchProjectEntity } from "../lib/storeSync";
 import { SafeImage } from "./SafeImage";
 
 interface BibleViewProps {
@@ -72,6 +73,8 @@ export function BibleView({
   const [charRoleFilter, setCharRoleFilter] = useState<"all" | "main" | "supporting" | "creature">("all");
   const [generatingEnvId, setGeneratingEnvId] = useState<string | null>(null);
   const [enrichingEnvId, setEnrichingEnvId] = useState<string | null>(null);
+  const [splittingEnvId, setSplittingEnvId] = useState<string | null>(null);
+  const [envRefreshOverwrite, setEnvRefreshOverwrite] = useState(false);
   const [zoomSheet, setZoomSheet] = useState<{ url: string; title: string } | null>(null);
 
   // Story fact form
@@ -223,7 +226,12 @@ export function BibleView({
       const res = await fetch("/api/studio/remove-bg", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ imageUrl: ch.portraitUrl, tolerance: 34 }),
+        body: JSON.stringify({
+          imageUrl: ch.portraitUrl,
+          tolerance: 34,
+          projectId: project.id,
+          characterId: ch.id,
+        }),
       });
       const json = (await res.json()) as { imageUrl?: string; removedPercent?: number; error?: string };
       if (!res.ok || !json.imageUrl) {
@@ -330,11 +338,10 @@ export function BibleView({
       versionTag: "env-v1.0",
       compassLayout: "",
       landmarks: newEnvLandmarks.trim() || "",
-      lightingDefault: "إضاءة متوسطة متباينة",
-      weatherAndTime: "نهار معتدل",
-      materialsAndPalette: project.styleProfile.colorPaletteDesc || "حدد الألوان والخامات",
-      stateChanges: "لا تغييرات بعد",
-      sheetMode: "multi-angle-sheet",
+      lightingDefault: "",
+      weatherAndTime: "",
+      materialsAndPalette: "",
+      stateChanges: "",
       referenceUrl: null,
     };
     const enrichedItem = enrichEnvironmentDetailsLocally(baseItem, project);
@@ -344,10 +351,53 @@ export function BibleView({
     }));
     setNewEnvName("");
     setNewEnvLandmarks("");
-    onNotify("أُضيف موقع جديد بتفاصيله المكانية وطبقات العمق إلى موسوعة البيئات.");
+    onNotify("أُضيف موقع جديد بكل حقوله المكانية وتم اختيار نمط الورقة الأنسب تلقائيًا.");
   };
 
-  const handleEnrichEnvironments = async (targets: EnvironmentEntry[], busyKey: string) => {
+  const handleSplitEnvAngles = async (env: EnvironmentEntry, silent = false) => {
+    if (!env.referenceUrl) return;
+    setSplittingEnvId(env.id);
+    try {
+      const res = await fetch("/api/environments/split-angles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          referenceUrl: env.referenceUrl,
+          projectId: project.id,
+          environmentId: env.id,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.angles) {
+        if (!silent) {
+          onNotify(json.error || "تعذّر تقسيم ورقة الموقع إلى 3 زوايا.", true);
+        }
+        return;
+      }
+      onUpdateProject((prev) => ({
+        ...prev,
+        environments: prev.environments.map((x) =>
+          x.id === env.id ? { ...x, referenceAngles: json.angles } : x,
+        ),
+        updatedAt: new Date().toISOString().slice(0, 10),
+      }));
+      if (!silent) {
+        onNotify(`تم تقسيم ورقة «${env.name}» إلى 3 زوايا مرجعية منفصلة (تأسيسية · عكسية · عمق).`);
+      }
+    } catch {
+      if (!silent) {
+        onNotify("تعذّر الاتصال بالخادم لتقسيم زوايا الموقع.", true);
+      }
+    } finally {
+      setSplittingEnvId(null);
+    }
+  };
+
+  const handleEnrichEnvironments = async (
+    targets: EnvironmentEntry[],
+    busyKey: string,
+    overwriteAll = false,
+  ) => {
     if (targets.length === 0 || enrichingEnvId !== null) return;
     setEnrichingEnvId(busyKey);
     try {
@@ -370,6 +420,7 @@ export function BibleView({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             environments: targets,
+            overwriteAll,
             projectTitle: project.title,
             discovery: project.discovery,
             styleProfile: project.styleProfile,
@@ -390,7 +441,9 @@ export function BibleView({
       }
 
       if (enrichedList.length === 0) {
-        enrichedList = targets.map((t) => enrichEnvironmentDetailsLocally(t, project));
+        enrichedList = targets.map((t) =>
+          enrichEnvironmentDetailsLocally(t, project, { overwriteAll }),
+        );
       }
 
       const byId = new Map(enrichedList.map((e) => [e.id, e]));
@@ -400,10 +453,12 @@ export function BibleView({
         updatedAt: new Date().toISOString().slice(0, 10),
       }));
 
+      const modeLabel = usedAi ? "بالذكاء الاصطناعي" : "محليًا";
+      const scopeLabel = overwriteAll ? " (تحديث شامل لكل الحقول)" : "";
       onNotify(
         targets.length === 1
-          ? `تم إثراء التخطيط المكاني لموقع «${targets[0].name}» ${usedAi ? "بالذكاء الاصطناعي" : "محليًا"}.`
-          : `تم إثراء ${enrichedList.length} مواقع بالطبقات المكانية ومسارات الحركة ${usedAi ? "بالذكاء الاصطناعي" : "محليًا"}.`,
+          ? `تم إثراء التخطيط المكاني لموقع «${targets[0].name}» ${modeLabel}${scopeLabel}.`
+          : `تم إثراء ${enrichedList.length} مواقع بالطبقات المكانية ونمط الورقة الأنسب ${modeLabel}${scopeLabel}.`,
       );
     } finally {
       setEnrichingEnvId(null);
@@ -420,6 +475,12 @@ export function BibleView({
           c.id === charId ? { ...c, portraitUrl: dataUrl, referenceApproved: false } : c,
         ),
       }));
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "character",
+        entityId: charId,
+        patch: { portraitUrl: dataUrl, referenceApproved: false },
+      });
       onNotify("تم تحديث الصورة المرجعية للشخصية؛ راجعها قبل الاعتماد.");
     };
     reader.readAsDataURL(file);
@@ -432,10 +493,16 @@ export function BibleView({
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((e) =>
-          e.id === envId ? { ...e, referenceUrl: dataUrl } : e,
+          e.id === envId ? { ...e, referenceUrl: dataUrl, referenceAngles: undefined } : e,
         ),
       }));
-      onNotify("تم تحديث الصورة المرجعية للموقع.");
+      void patchProjectEntity({
+        projectId: project.id,
+        kind: "environment",
+        entityId: envId,
+        patch: { referenceUrl: dataUrl, referenceAngles: null },
+      });
+      onNotify("تم تحديث الصورة المرجعية للموقع. إذا كانت ورقة متعددة الزوايا اضغط «تقسيم الورقة إلى 3 زوايا».");
     };
     reader.readAsDataURL(file);
   };
@@ -469,6 +536,12 @@ export function BibleView({
           aspectRatio: sheet.aspectRatio,
           strictReferenceLock: false,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "character-portrait",
+            entityId: char.id,
+            preserveApproved: true,
+          },
         }),
       });
       const json = await res.json();
@@ -536,6 +609,12 @@ export function BibleView({
             aspectRatio: sheet.aspectRatio,
             strictReferenceLock: false,
             guardrails: resolveGuardrails(project),
+            persistTarget: {
+              projectId: project.id,
+              kind: "character-portrait",
+              entityId: ch.id,
+              preserveApproved: true,
+            },
           }),
         });
         const json = await res.json();
@@ -592,6 +671,11 @@ export function BibleView({
           size: sheet.size,
           aspectRatio: sheet.aspectRatio,
           guardrails: resolveGuardrails(project),
+          persistTarget: {
+            projectId: project.id,
+            kind: "environment-ref",
+            entityId: env.id,
+          },
         }),
       });
       const json = await res.json();
@@ -599,14 +683,21 @@ export function BibleView({
         onNotify(json.error || "تعذّر توليد الصورة المرجعية للموقع — يمكنك رفعها يدويًا أو التحقق من مزود الصور.", true);
         return;
       }
+      const newImageUrl = String(json.imageUrl);
+      const isMultiAngle = (env.sheetMode || "multi-angle-sheet") === "multi-angle-sheet";
       onUpdateProject((prev) => ({
         ...prev,
         environments: prev.environments.map((x) =>
-          x.id === env.id ? { ...x, referenceUrl: String(json.imageUrl) } : x,
+          x.id === env.id ? { ...x, referenceUrl: newImageUrl, referenceAngles: undefined } : x,
         ),
         updatedAt: new Date().toISOString().slice(0, 10),
       }));
-      onNotify(`تم توليد الصورة المرجعية لموقع «${env.name}» بنجاح (هذا الموقع فقط).`);
+      if (isMultiAngle) {
+        await handleSplitEnvAngles({ ...env, referenceUrl: newImageUrl }, true);
+        onNotify(`تم توليد ورقة موقع «${env.name}» وتقسيمها تلقائيًا إلى 3 زوايا مرجعية منفصلة.`);
+      } else {
+        onNotify(`تم توليد الصورة المرجعية لموقع «${env.name}» بنجاح (هذا الموقع فقط).`);
+      }
     } catch {
       onNotify("تعذّر الاتصال بخادم الصور لتوليد مرجع الموقع.", true);
     } finally {
@@ -2064,19 +2155,36 @@ export function BibleView({
               تُبنى المواقع بثلاث طبقات عمق (مقدمة · وسط · خلفية) مع الجهات ومسارات الحركة لتثبيت الزوايا عند تغيير الكاميرا، وتُولَّد ورقة الموقع المرجعية <strong className="text-ink">خالية من البشر</strong>.
             </p>
             {project.environments.length > 0 && (
-              <button
-                type="button"
-                disabled={enrichingEnvId !== null}
-                onClick={() => void handleEnrichEnvironments(project.environments, "all")}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {enrichingEnvId === "all" ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5" />
-                )}
-                <span>إثراء جميع المواقع الحالية ({project.environments.length})</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="inline-flex items-center gap-1.5 text-xs text-muted cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={envRefreshOverwrite}
+                    onChange={(e) => setEnvRefreshOverwrite(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  <span>تحديث شامل لكل الحقول (يعيد ضبط الإضاءة والنمط)</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={enrichingEnvId !== null}
+                  onClick={() =>
+                    void handleEnrichEnvironments(project.environments, "all", envRefreshOverwrite)
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-accent text-white dark:text-slate-950 rounded-md hover:bg-accent-hover disabled:opacity-60 cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {enrichingEnvId === "all" ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {envRefreshOverwrite
+                      ? `تحديث شامل لجميع المواقع (${project.environments.length})`
+                      : `إثراء جميع المواقع الحالية (${project.environments.length})`}
+                  </span>
+                </button>
+              </div>
             )}
           </div>
 
@@ -2137,6 +2245,47 @@ export function BibleView({
                     </button>
                   )}
                 </div>
+                {(env.referenceAngles?.establishing ||
+                  env.referenceAngles?.reverse ||
+                  env.referenceAngles?.depth) && (
+                  <div className="px-4 py-2.5 bg-paper border-b border-line">
+                    <div className="flex items-center justify-between text-[11px] text-muted mb-2">
+                      <span>الزوايا المقسمة الجاهزة للخطوة 3</span>
+                      <span>اضغط أي زاوية للتكبير</span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          ["establishing", "تأسيسية", env.referenceAngles?.establishing],
+                          ["reverse", "عكسية", env.referenceAngles?.reverse],
+                          ["depth", "عمق", env.referenceAngles?.depth],
+                        ] as const
+                      ).map(([key, label, url]) =>
+                        url ? (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() =>
+                              setZoomSheet({ url, title: `${env.name} — زاوية ${label}` })
+                            }
+                            className="group text-right border border-line rounded overflow-hidden bg-subtle hover:border-accent cursor-pointer"
+                          >
+                            <div className="aspect-[16/10] w-full overflow-hidden">
+                              <img
+                                src={url}
+                                alt={`${env.name} ${label}`}
+                                className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform"
+                              />
+                            </div>
+                            <span className="block px-2 py-1 text-[10px] font-medium text-ink truncate">
+                              {label}
+                            </span>
+                          </button>
+                        ) : null,
+                      )}
+                    </div>
+                  </div>
+                )}
                 <div className="p-5 space-y-2.5 text-sm">
                   <div className="flex items-center justify-between gap-2">
                     <input
@@ -2383,24 +2532,35 @@ export function BibleView({
                         <span className="text-muted">نمط الورقة المرجعية للموقع</span>
                         <select
                           value={env.sheetMode || "multi-angle-sheet"}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const nextMode = e.target.value as EnvironmentEntry["sheetMode"];
                             onUpdateProject((prev) => ({
                               ...prev,
                               environments: prev.environments.map((x) =>
                                 x.id === env.id
                                   ? {
                                       ...x,
-                                      sheetMode: e.target.value as EnvironmentEntry["sheetMode"],
+                                      sheetMode: nextMode,
+                                      sheetModeReason: "اختيار يدوي من المستخدم",
+                                      referenceAngles:
+                                        nextMode === "single-establishing"
+                                          ? undefined
+                                          : x.referenceAngles,
                                     }
                                   : x,
                               ),
-                            }))
-                          }
+                            }));
+                          }}
                           className="w-full mt-0.5 px-2.5 py-1.5 bg-paper border border-line rounded text-ink"
                         >
                           <option value="multi-angle-sheet">ورقة متعددة الزوايا (تأسيس + زاوية عكسية + عمق)</option>
                           <option value="single-establishing">لقطة تأسيسية شاملة مفردة (16:9)</option>
                         </select>
+                        {env.sheetModeReason && (
+                          <span className="block mt-1 text-[11px] text-muted leading-snug">
+                            السبب: {env.sheetModeReason}
+                          </span>
+                        )}
                       </label>
                     </div>
                     <label className="block">
@@ -2426,7 +2586,7 @@ export function BibleView({
                     <button
                       type="button"
                       disabled={enrichingEnvId !== null}
-                      onClick={() => void handleEnrichEnvironments([env], env.id)}
+                      onClick={() => void handleEnrichEnvironments([env], env.id, envRefreshOverwrite)}
                       className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-line-strong bg-paper text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
                     >
                       {enrichingEnvId === env.id || enrichingEnvId === "all" ? (
@@ -2434,8 +2594,28 @@ export function BibleView({
                       ) : (
                         <RefreshCw className="w-3 h-3 text-accent" />
                       )}
-                      <span>إثراء مكاني ذكي</span>
+                      <span>{envRefreshOverwrite ? "تحديث شامل للحقول" : "إثراء مكاني ذكي"}</span>
                     </button>
+                    {env.referenceUrl &&
+                      (env.sheetMode || "multi-angle-sheet") === "multi-angle-sheet" && (
+                        <button
+                          type="button"
+                          disabled={splittingEnvId !== null || generatingEnvId !== null}
+                          onClick={() => void handleSplitEnvAngles(env)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-line-strong bg-paper text-ink rounded hover:bg-subtle disabled:opacity-50 cursor-pointer whitespace-nowrap"
+                        >
+                          {splittingEnvId === env.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3 text-accent" />
+                          )}
+                          <span>
+                            {env.referenceAngles?.establishing
+                              ? "إعادة تقسيم الزوايا"
+                              : "تقسيم الورقة إلى 3 زوايا"}
+                          </span>
+                        </button>
+                      )}
                     <button
                       type="button"
                       disabled={generatingEnvId !== null}

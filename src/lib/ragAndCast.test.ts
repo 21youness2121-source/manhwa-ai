@@ -13,13 +13,17 @@ import {
   enrichEnvironmentDetailsLocally,
   inferCharacterGender,
   mergeExtractedBible,
+  recommendEnvironmentSheetMode,
 } from "./bibleExtractor";
 import {
   compileCharacterSheetPrompt,
   compileEnvironmentSheetPrompt,
+  resolveEnvironmentAngleForPanel,
 } from "./chapterAutoBinder";
 import { buildImagePositiveGuardrail } from "./contentGuardrails";
-import { compilePanelPrompt } from "./promptCompiler";
+import { buildPoseAnatomyLock, compilePanelPrompt } from "./promptCompiler";
+import { splitEnvironmentMultiAngleSheet } from "../../server/envAngleSplitter";
+import sharp from "sharp";
 import { parseComicScript, scriptPanelsToStoryboard } from "./comicScriptEngine";
 import { getApprovalBlockers, isEligibleForRag } from "./knowledgeRag";
 import {
@@ -691,8 +695,8 @@ test("compileEnvironmentSheetPrompt and compilePanelPrompt inject multi-angle sh
 
   const multiSheet = compileEnvironmentSheetPrompt(project, richEnv);
   assert.match(multiSheet.prompt, /LOCATION TURNAROUND REFERENCE SHEET/);
-  assert.match(multiSheet.prompt, /opposite 180-degree reverse angle/i);
-  assert.match(multiSheet.prompt, /ZERO people, ZERO text labels/i);
+  assert.match(multiSheet.prompt, /180-degree opposite reverse angle/i);
+  assert.match(multiSheet.prompt, /ZERO people, ZERO text, ZERO labels/i);
   assert.match(multiSheet.prompt, /Corridors\/Movement Paths:/);
   assert.match(multiSheet.prompt, /Scale\/Elevation:/);
 
@@ -722,8 +726,8 @@ test("compileEnvironmentSheetPrompt and compilePanelPrompt inject multi-angle sh
   assert.match(compiled.structuredText, /Depth Zones: FG=.*\| MG=.*\| BG=/);
   assert.match(compiled.structuredText, /Movement Paths:/);
   assert.match(compiled.structuredText, /Scale:/);
-  assert.match(compiled.compactImagePrompt, /match location reference sheet landmarks & geometry/);
-  assert.match(compiled.compactImagePrompt, /low-angle upward perspective|wide-angle full spatial depth/);
+  assert.match(compiled.compactImagePrompt, /match (?:establishing|reverse|depth) view geometry only, single borderless scene/);
+  assert.match(compiled.compactImagePrompt, /low-angle upward perspective|wide-angle/);
 });
 
 test("parseComicScript accurately splits [اللوحة N] blocks, captures المكان/الوصف البصري/مونولوج, and never treats metadata tags as speakers", () => {
@@ -768,6 +772,138 @@ test("parseComicScript accurately splits [اللوحة N] blocks, captures ال�
   assert.equal(sb.length, 3);
   assert.equal(sb[0].environmentId, "env-old-port");
   assert.equal(sb[2].environmentId, "env-old-port");
+});
+
+test("recommendEnvironmentSheetMode, 14-field overwriteAll, and unified weather/anti-text sheet prompts work as expected", () => {
+  const project = createSeedProject();
+  const stationPick = recommendEnvironmentSheetMode(
+    {
+      name: "محطة قطار مهجورة ومغلقة",
+      compassLayout: "",
+      landmarks: "ساعة عملاقة، عربة قطار، جسر مشاة علوي",
+    },
+    "مشهد مواجهة ومطاردة بين الأرصفة والسكك",
+  );
+  assert.equal(stationPick.sheetMode, "multi-angle-sheet");
+  assert.ok(stationPick.reason.length > 5);
+
+  const boothPick = recommendEnvironmentSheetMode(
+    { name: "حجرة انتظار صغيرة", compassLayout: "", landmarks: "مقعد خشبي ونافذة صغيرة" },
+    "حديث هادئ قصير",
+  );
+  assert.equal(boothPick.sheetMode, "single-establishing");
+  assert.ok(boothPick.reason.length > 5);
+
+  const customEnv = {
+    ...project.environments[0],
+    id: "env-custom-test",
+    name: "محطة قطار مهجورة ومغلقة",
+    lightingDefault: "إضاءة خاصة من المؤلف",
+    weatherAndTime: "غروب صافٍ",
+    sheetMode: "single-establishing" as const,
+    sheetModeReason: "اختيار يدوي من المستخدم",
+  };
+  const kept = enrichEnvironmentDetailsLocally(customEnv, project, { overwriteAll: false });
+  assert.equal(kept.lightingDefault, "إضاءة خاصة من المؤلف");
+  assert.equal(kept.sheetMode, "single-establishing");
+
+  const refreshed = enrichEnvironmentDetailsLocally(customEnv, project, { overwriteAll: true });
+  assert.notEqual(refreshed.lightingDefault, "إضاءة خاصة من المؤلف");
+  assert.equal(refreshed.sheetMode, "multi-angle-sheet");
+  assert.ok(refreshed.sheetModeReason && refreshed.sheetModeReason !== "اختيار يدوي من المستخدم");
+  assert.match(refreshed.englishDesc || "", /IDENTICAL weather|NO signage text|ZERO/i);
+
+  const sheet = compileEnvironmentSheetPrompt(project, refreshed);
+  assert.match(sheet.prompt, /UNIFIED LIGHTING & WEATHER LOCK/i);
+  assert.match(sheet.negativePrompt, /gibberish|garbled text|random letters/i);
+});
+
+test("resolveEnvironmentAngleForPanel and buildPoseAnatomyLock select angles and prevent repeated/malformed hands", () => {
+  assert.equal(
+    resolveEnvironmentAngleForPanel("لقطة عريضة تأسيسية", "مستوى العين", "", "دخول للمحطة"),
+    "establishing",
+  );
+  assert.equal(
+    resolveEnvironmentAngleForPanel("لقطة من فوق الكتف", "زاوية عكسية", "يلتفت للخلف", "ينظر نحو الباب"),
+    "reverse",
+  );
+  assert.equal(
+    resolveEnvironmentAngleForPanel("لقطة عمق", "زاوية منخفضة", "يمتد نحو النفق", "نفق بعيد في الأفق"),
+    "depth",
+  );
+  assert.equal(
+    resolveEnvironmentAngleForPanel("لقطة عريضة", "مستوى العين", "", "", "reverse"),
+    "reverse",
+  );
+
+  const project = createSeedProject();
+  const chapter = project.chapters[0];
+  const basePanel = chapter.panels[0];
+  const prevPanel = {
+    ...basePanel,
+    orderIndex: 1,
+    action: "يفحص الجدار المتصدع بهدوء",
+    poseDirective: "Standing square facing the rusted door",
+    handAndPropAction: "Right hand holding lantern steady",
+  };
+  const samePosePanel = {
+    ...basePanel,
+    orderIndex: 2,
+    action: "يفحص الجدار المتصدع بهدوء",
+    poseDirective: "Standing square facing the rusted door",
+    handAndPropAction: "Right hand holding lantern steady",
+  };
+
+  const lock = buildPoseAnatomyLock(samePosePanel, prevPanel);
+  assert.ok(lock.repeatedPoseWarning);
+  assert.ok(lock.anatomyNegatives.length >= 10);
+  assert.match(lock.anatomyNegatives.join(", "), /extra hands/i);
+  assert.match(lock.anatomyNegatives.join(", "), /fused fingers/i);
+  assert.ok(lock.handDirective.length > 5);
+
+  const compiled = compilePanelPrompt(
+    project,
+    samePosePanel,
+    { ...chapter, panels: [prevPanel, samePosePanel] },
+  );
+  assert.match(compiled.structuredText, /POSE_ANATOMY_LOCK/);
+  assert.match(compiled.structuredText, /HANDS_AND_PROPS/);
+  assert.match(compiled.structuredText, /ENVIRONMENT_ANGLE_REF/);
+  assert.match(compiled.negativePrompt, /extra hands/i);
+});
+
+test("splitEnvironmentMultiAngleSheet splits L-shaped 3-panel sheets via white gutters", async () => {
+  const w = 900;
+  const h = 600;
+  const leftPanel = await sharp({
+    create: { width: 490, height: 560, channels: 3, background: { r: 22, g: 38, b: 64 } },
+  }).png().toBuffer();
+  const topRight = await sharp({
+    create: { width: 350, height: 265, channels: 3, background: { r: 68, g: 40, b: 30 } },
+  }).png().toBuffer();
+  const bottomRight = await sharp({
+    create: { width: 350, height: 265, channels: 3, background: { r: 30, g: 58, b: 48 } },
+  }).png().toBuffer();
+
+  const sheetBuffer = await sharp({
+    create: { width: w, height: h, channels: 3, background: { r: 255, g: 255, b: 255 } },
+  })
+    .composite([
+      { input: leftPanel, left: 20, top: 20 },
+      { input: topRight, left: 530, top: 20 },
+      { input: bottomRight, left: 530, top: 315 },
+    ])
+    .jpeg({ quality: 92 })
+    .toBuffer();
+
+  const split = await splitEnvironmentMultiAngleSheet(sheetBuffer);
+  assert.equal(split.strategy, "gutter-detected");
+  const estMeta = await sharp(split.establishing).metadata();
+  const revMeta = await sharp(split.reverse).metadata();
+  const depMeta = await sharp(split.depth).metadata();
+  assert.ok((estMeta.width || 0) > 400 && (estMeta.height || 0) > 450);
+  assert.ok((revMeta.width || 0) > 250 && (revMeta.height || 0) > 200);
+  assert.ok((depMeta.width || 0) > 250 && (depMeta.height || 0) > 200);
 });
 
 
